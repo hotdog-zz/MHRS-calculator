@@ -1,4 +1,4 @@
-importScripts('./vendor/highs.js','./engine.js','./config.js','./mod.js','./inventory.js','./resource-templates.js','./extensions.js');
+importScripts('./weapon-options.js','./vendor/highs.js','./engine.js','./config.js','./mod.js','./inventory.js','./resource-templates.js','./extensions.js');
 let running=false;
 let pageContext=null;const pages=new Map();
 self.onmessage=async event=>{

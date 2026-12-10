@@ -1,16 +1,19 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let data,worker,busy=false,clock,started,activeRequest,found=[],state={weaponId:'LongSword:302',rampageDecorationId:0,skills:[{id:0,level:7},{id:5,level:7},{id:7,level:3},{id:6,level:3},{id:205,level:1}],options:{sex:'MaleOnly',rank:'all',augment:true,deleteSkills:true,seconds:45,limit:3,fixedCharms:true,noCharm:false}};
+let data,worker,busy=false,clock,started,activeRequest,found=[],state={weaponId:'LongSword:302',rampageDecorationId:0,skills:[{id:0,level:7},{id:5,level:7},{id:7,level:3},{id:6,level:3},{id:205,level:1}],options:{sex:'MaleOnly',rank:'all',augment:true,deleteSkills:true,defenseFallback:true,seconds:45,limit:3,fixedCharms:true,noCharm:false}};
+let weaponOptionsUI=null,damageUI=null,damageReady=null;
 let modTemplate=null,pendingModExport=null,resultPage=0,lastResultsRender=0,armorEditor=null;
 const PAGE_SIZE=8;
 let pendingShareImage=null,shareGeneration=0,planReadGeneration=0;
+let pendingDefenseFallbackState=null;
 const skill=id=>data.skills.find(s=>s.id===+id);
 function slotsHTML(slots,empty=true){return '<span class="slots">'+(empty?[...slots,0,0,0].slice(0,3):slots).map(v=>'<span class="slot l'+v+(!v?' empty':'')+'" title="'+(v?v+'级孔':'无孔位')+'">'+(v||'–')+'</span>').join('')+'</span>';}
 function save(){try{localStorage.setItem('sunbreak-forge-v1',JSON.stringify(state));}catch{}}
 function toast(text){$('toast').textContent=text;$('toast').classList.remove('hidden');setTimeout(()=>$('toast').classList.add('hidden'),2800);}
 function changed(){save();if(found.length&&!busy){$('statusMessage').classList.remove('hidden');$('statusMessage').textContent='搜索条件已更改。下方保留上次结果，点击“开始配装”更新。';}}
-function syncOptions(){for(const id of ['sex','rank','seconds','limit','searchMode','resultSort'])$(id).value=String(state.options[id]);for(const id of ['augment','deleteSkills','noCharm','fixedCharms','defenseFallback'])$(id).checked=state.options[id];syncSearchMode();renderFixed();syncOwnedMode();}
+function syncDefenseFallback(){const enabled=state.options.defenseFallback;$('defenseFallback').checked=enabled;$('defenseFallbackMode').textContent=enabled?'默认开启 · 推荐使用':'已关闭 · 使用七条自由词条规则';}
+function syncOptions(){for(const id of ['sex','rank','seconds','limit','searchMode','resultSort'])$(id).value=String(state.options[id]);for(const id of ['augment','deleteSkills','noCharm','fixedCharms','defenseFallback'])$(id).checked=state.options[id];syncDefenseFallback();syncSearchMode();renderFixed();syncOwnedMode();}
 function renderWeapons(keep=true){
  if(state.options.ownedOnly&&(!inventoryStock||state.ownedInventoryId!==inventoryStock.id)){renderOwnedWeapons();$('weaponSummary').textContent='请导入条件对应的库存快照，或重新选择使用当前装备箱';$('solve').disabled=true;return;}
  const type=$('weaponType').value;const query=$('weaponSearch').value.trim().toLowerCase();const rarity=$('rarity').value;
@@ -22,15 +25,15 @@ function renderWeapons(keep=true){
 }
 function renderWeapon(){
  const w=data.weapons.find(w=>w.id===$('weaponSelect').value);if(!w)return;const switched=state.weaponId!==w.id;state.weaponId=w.id;
- if(switched){$('rampageSearch').value='';const d=data.rampageDecorations.find(d=>d.gameId===state.rampageDecorationId);if(d&&d.slot>ForgeMod.rampageSlot(data,w,modTemplate)){state.rampageDecorationId=0;toast('当前武器的百龙孔放不下原百龙珠，已改为空置');}}
- $('weaponSummary').innerHTML='<div class="weapon-name">'+esc(w.name)+'<span class="rarity">RARE '+w.rarity+'</span></div><div class="weapon-stats"><span>攻击 <b>'+w.attack+'</b></span><span>会心 <b>'+w.affinity+'<small>%</small></b></span>'+slotsHTML(w.slots)+'</div>';
- renderOwnedWeapons();renderRampage();
+ if(switched){state.weaponConfig=ForgeWeaponOptions.defaults();$('rampageSearch').value='';const d=data.rampageDecorations.find(d=>d.gameId===state.rampageDecorationId);if(d&&d.slot>ForgeMod.rampageSlot(data,w,modTemplate,state)){state.rampageDecorationId=0;toast('当前武器的百龙孔放不下原百龙珠，已改为空置');}}
+ $('weaponSummary').innerHTML='<div class="weapon-name">'+esc(w.name)+'<span class="rarity">RARE '+w.rarity+'</span></div><div class="weapon-stats"><span>原生攻击 <b>'+w.attack+'</b></span><span>原生会心 <b>'+w.affinity+'<small>%</small>'+(w.negativeAffinity<0?' / '+w.negativeAffinity+'<small>%</small>':'')+'</b></span>'+slotsHTML(w.slots)+'</div>';
+ renderOwnedWeapons();renderRampage();weaponOptionsUI?.render();
 }
 function renderRampage(keep=true){
  const w=data.weapons.find(w=>w.id===state.weaponId);if(!w)return;
  if(state.options.ownedOnly){const e=inventoryWeapon(),slot=ForgeMod.rampageSlot(data,w,e?{inventoryList:[e.item]}:null),id=inventoryRampage(),d=data.rampageDecorations.find(d=>d.gameId===id);$('rampageSelect').innerHTML='<option value="'+id+'">'+esc(d?.name||'空置百龙孔')+'</option>';$('rampageSelect').value=String(id);$('rampageSelect').disabled=true;$('rampageSearch').disabled=true;$('rampageHint').textContent='百龙孔 '+slot+'级 · 已有模式保留该武器当前百龙珠。';return;}
  $('rampageSearch').disabled=busy;
- const slot=ForgeMod.rampageSlot(data,w,modTemplate),query=$('rampageSearch').value.trim(),selected=state.rampageDecorationId;
+ const slot=ForgeMod.rampageSlot(data,w,modTemplate,state),query=$('rampageSearch').value.trim(),selected=state.rampageDecorationId;
  const choices=data.rampageDecorations.filter(d=>d.slot<=slot&&(!query||d.name.includes(query))).sort((a,b)=>a.slot-b.slot||a.gameId-b.gameId);
  let html=query?'':'<option value="-1">未指定（沿用 Mod 模板）</option><option value="0">空置百龙孔</option>';
  html+=choices.map(d=>'<option value="'+d.gameId+'">'+esc(d.name)+'</option>').join('');
@@ -58,7 +61,7 @@ function renderPicker(){
  $('pickerCount').textContent='已选 '+state.skills.length+' 项技能 · 共 '+skills.length+' 项匹配';
 }
 function setBusy(value){
- busy=value;document.querySelectorAll('.controls input,.controls select,.controls button').forEach(x=>x.disabled=value);$('importPlan').disabled=value;$('importMod').disabled=value;$('clearMod').disabled=value;$('solve').disabled=value;$('cancel').disabled=false;$('cancel').classList.toggle('hidden',!value);$('solve').querySelector('span').textContent=value?'正在寻找配装…':'开始配装';if(!value){renderTargets();$('deleteSkills').disabled=!$('augment').checked;$('defenseFallback').disabled=!$('augment').checked;syncSearchMode();renderRampage();syncOwnedMode();}
+ busy=value;document.querySelectorAll('.controls input,.controls select,.controls button').forEach(x=>x.disabled=value);$('importPlan').disabled=value;$('importMod').disabled=value;$('clearMod').disabled=value;$('solve').disabled=value;$('cancel').disabled=false;$('cancel').classList.toggle('hidden',!value);$('solve').querySelector('span').textContent=value?'正在寻找配装…':'开始配装';if(!value){renderTargets();$('deleteSkills').disabled=!$('augment').checked;$('defenseFallback').disabled=!$('augment').checked;syncSearchMode();renderRampage();syncOwnedMode();weaponOptionsUI?.render();}
 }
 function augmentedLabel(atom){
  const n=atom.value*atom.count;
@@ -71,9 +74,9 @@ function augmentedLabel(atom){
 }
 function renderResult(r,index){
  const req=new Map(activeRequest.skills.map(s=>[s.id,s.level]));const weapon=data.weapons.find(w=>w.id===r.weaponId);const names=Object.fromEntries(r.pieces.map(p=>[p.id,p.name]));names[weapon.id]=weapon.name;names.charm=r.charm.name;
- let html='<article class="result-card"><div class="result-card-head"><span class="result-number">'+String(index+1).padStart(2,'0')+'</span><div><h3>可行配装方案</h3><span class="verified">'+(r.owned?'✓ 已有装备索引、实际炼化与珠子库存校验通过':r.presetEquipment?'✓ 预设装备、技能与逐孔插珠校验通过':'✓ 炼化预算、技能与插珠校验通过')+'</span></div><div class="result-export-actions"><button class="export-result" data-share-image="'+index+'">截图分享</button><button class="export-result" data-lock-result="'+index+'">固定这套装备</button><button class="export-result" data-export="'+index+'">导出 JSON ↓</button><button class="export-result export-mod" data-export-mod="'+index+'">Mod 导出 ↓</button></div></div>';
- html+='<div class="result-metrics"><span><b>'+r.defense+'</b>基础防御</span><span title="五件防具强化至最终上限，保留炼化变化"><b>'+(r.maxDefense??'—')+'</b>满强化防御</span><span><b>'+r.records+'</b>炼化词条</span><span><b>'+(r.skillAdds||0)+'</b>新增技能等级</span><span title="只合计新增技能正cost，不含孔位和负面词条"><b>'+(r.skillAddCost||0)+'</b>新增技能cost</span><span><b>'+r.decoCount+'</b>珠子</span><span title="未插珠子的普通孔位等级之和；已占用的孔计为0，不含百龙孔"><b>'+ForgeEngine.unusedSlotScore(r)+'</b>空余孔位</span></div><div class="result-metrics result-resistances" title="五件防具含炼化及同系列加成后的总耐性，不含技能、猫饭等额外加成"><span>基础耐性</span>'+[['fire','火'],['water','水'],['thunder','雷'],['ice','冰'],['dragon','龙']].map(([key,name])=>'<span>'+name+' <b>'+r.resistances[key]+'</b></span>').join('')+(r.seriesResistanceBonus?'<span>同系列全耐性 <b>+'+r.seriesResistanceBonus+'</b>（已计入）</span>':'')+'</div><div class="result-main">';
- html+='<div class="equip-row"><div class="equip-line"><span class="equip-part">武器</span><div class="equip-content"><div class="equip-name">'+esc(weapon.name)+'</div><div class="equip-sub">'+esc(weapon.typeName)+' · 使用原生孔位</div><div class="equip-sub">百龙珠：'+esc(ForgeConfig.rampageLabel(data,activeRequest))+'</div></div>'+slotsHTML(weapon.slots)+'</div></div>';
+ let html='<article class="result-card"><div class="result-card-head"><span class="result-number">'+String(index+1).padStart(2,'0')+'</span><div><h3>可行配装方案</h3><span class="verified">'+(r.owned?'✓ 已有装备索引、实际炼化与珠子库存校验通过':r.presetEquipment?'✓ 预设装备、技能与逐孔插珠校验通过':'✓ 炼化预算、技能与插珠校验通过')+'</span></div><div class="result-export-actions"><button class="export-result" data-damage-result="'+index+'">计算伤害</button><button class="export-result" data-damage-compare="'+index+'">加入伤害比较</button><button class="export-result" data-share-image="'+index+'">截图分享</button><button class="export-result" data-lock-result="'+index+'">固定这套装备</button><button class="export-result" data-export="'+index+'">导出 JSON ↓</button><button class="export-result export-mod" data-export-mod="'+index+'">Mod 导出 ↓</button></div></div>';
+ html+='<div class="result-metrics"><span><b>'+r.defense+'</b>基础防御</span><span title="五件防具强化至最终上限，保留炼化变化"><b>'+(r.maxDefense??'—')+'</b>满强化防御</span><span><b>'+r.records+'</b>炼化词条</span><span><b>'+(r.skillAdds||0)+'</b>新增技能等级</span><span title="只合计新增技能正cost，不含孔位和负面词条"><b>'+(r.skillAddCost||0)+'</b>新增技能cost</span><span><b>'+r.decoCount+'</b>珠子</span><span title="未插珠子的普通孔位等级之和；已占用的孔计为0，不含百龙孔"><b>'+ForgeEngine.unusedSlotScore(r)+'</b>空余孔位</span></div><div class="result-metrics result-resistances" title="五件防具含炼化及同系列加成后的总耐性，不含技能、猫饭等额外加成"><span>基础耐性</span><span>耐性总和 <b>'+ForgeEngine.resistanceScore(r)+'</b></span>'+[['fire','火'],['water','水'],['thunder','雷'],['ice','冰'],['dragon','龙']].map(([key,name])=>'<span>'+name+' <b>'+r.resistances[key]+'</b></span>').join('')+(r.seriesResistanceBonus?'<span>同系列全耐性 <b>+'+r.seriesResistanceBonus+'</b>（已计入）</span>':'')+'</div><div class="result-main">';
+ html+='<div class="equip-row"><div class="equip-line"><span class="equip-part">武器</span><div class="equip-content"><div class="equip-name">'+esc(weapon.name)+'</div><div class="equip-sub">'+esc(weapon.typeName)+' · 使用原生孔位</div>'+((r.weaponStats||activeRequest.weaponConfig)?'<div class="equip-sub">'+esc(ForgeWeaponOptions.label(data,activeRequest))+'</div>':'')+ForgeWeaponOptions.switchLabels(data,activeRequest).map(text=>'<div class="equip-sub">'+esc(text)+'</div>').join('')+'<div class="equip-sub">炼化后攻击 '+(r.weaponStats?.attack??weapon.attack)+' · 会心 '+(r.weaponStats?.affinity??weapon.affinity)+'%'+(weapon.negativeAffinity<0?' / '+weapon.negativeAffinity+'%':'')+'</div><div class="equip-sub">百龙珠：'+esc(ForgeConfig.rampageLabel(data,activeRequest))+'</div></div>'+slotsHTML(weapon.slots)+'</div></div>';
  for(const p of r.pieces){
   const score=r.scores?.[p.id];const native=p.skills.map(s=>esc(skill(s.skill_id).name)+' '+s.level).join(' / ');
   html+='<div class="equip-row"><div class="equip-line"><span class="equip-part">'+ForgeEngine.PART_NAMES[p.part]+'</span><div class="equip-content"><div class="equip-name">'+esc(p.name)+(p.ownedRef?'<span class="fixed-badge">箱位 '+(p.ownedRef.index+1)+'</span>':'')+(activeRequest.options?.fixedArmors?.[p.part]?'<span class="fixed-badge">已固定</span>':'')+'</div><div class="equip-sub">'+native+'</div></div>'+slotsHTML(p.slots)+'</div>';
@@ -94,9 +97,10 @@ function renderResult(r,index){
 }
 function finish(){renderResults();clearInterval(clock);setBusy(false);$('progress').classList.add('hidden');if(worker){worker.terminate();worker=null;}}
 function start(){
+ let resolved;
  if(globalThis.ForgeSimUI?.isRunning()){toast('请先停止炼化模拟，再开始配装搜索');return;}
- try{state=ForgeConfig.normalize(data,state);if(state.options.ownedOnly)ForgeInventory.validateQuery(data,inventoryStock,state);else ForgeEngine.validateRequest(data,state);delete state.options.presetEquipment;const w=data.weapons.find(w=>w.id===state.weaponId),d=data.rampageDecorations.find(d=>d.gameId===state.rampageDecorationId);if(!state.options.ownedOnly&&d&&d.slot>ForgeMod.rampageSlot(data,w,modTemplate))throw new Error('当前百龙孔放不下'+d.name+'，请更换百龙珠或导入含扩孔的模板');}catch(e){toast((state.options.presetEquipment?'预设固定炼化不符合普通搜索条件，可解除固定后重试：':'')+e.message);return;}
- activeRequest=JSON.parse(JSON.stringify(state));found=[];resultPage=0;lastResultsRender=0;$('resultPagination').classList.add('hidden');$('results').replaceChildren();$('resultCount').textContent='0';$('empty').classList.add('hidden');$('statusMessage').classList.add('hidden');$('progress').classList.remove('hidden');$('progressTitle').textContent='准备求解…';$('progressDetail').textContent='整理目标技能与合法候选';started=Date.now();$('timer').textContent='0s';setBusy(true);clock=setInterval(()=>$('timer').textContent=Math.floor((Date.now()-started)/1000)+'s',250);
+ try{state=ForgeConfig.normalize(data,state);resolved=ForgeWeaponOptions.resolveRequest(data,state,modTemplate);if(state.options.ownedOnly)ForgeInventory.validateQuery(data,inventoryStock,state);else ForgeEngine.validateRequest(data,resolved);delete state.options.presetEquipment;const w=data.weapons.find(w=>w.id===state.weaponId),d=data.rampageDecorations.find(d=>d.gameId===state.rampageDecorationId);if(!state.options.ownedOnly&&d&&d.slot>ForgeMod.rampageSlot(data,w,modTemplate,state))throw new Error('当前百龙孔放不下'+d.name+'，请更换百龙珠或导入含扩孔的模板');}catch(e){toast((state.options.presetEquipment?'预设固定炼化不符合普通搜索条件，可解除固定后重试：':'')+e.message);return;}
+ activeRequest=JSON.parse(JSON.stringify(resolved));found=[];resultPage=0;lastResultsRender=0;$('resultPagination').classList.add('hidden');$('results').replaceChildren();$('resultCount').textContent='0';$('empty').classList.add('hidden');$('statusMessage').classList.add('hidden');$('progress').classList.remove('hidden');$('progressTitle').textContent='准备求解…';$('progressDetail').textContent='整理目标技能与合法候选';started=Date.now();$('timer').textContent='0s';setBusy(true);clock=setInterval(()=>$('timer').textContent=Math.floor((Date.now()-started)/1000)+'s',250);
  const embeddedWorker=$('embeddedWorker'),embeddedWasm=$('embeddedWasm');
  let sourceURL;
  if(embeddedWorker){const bytes=Uint8Array.from(atob(embeddedWorker.textContent.trim()),c=>c.charCodeAt(0));sourceURL=URL.createObjectURL(new Blob([new TextDecoder().decode(bytes)],{type:'text/javascript'}));}
@@ -158,7 +162,7 @@ async function applyPlan(){
  finally{if(generation===planReadGeneration)$('applyPlan').disabled=false;}
 }
 function renderModTemplate(){
- renderFixed();renderRampage();
+ renderFixed();renderRampage();weaponOptionsUI?.render();
  $('clearMod').classList.toggle('hidden',!modTemplate);
  const w=modTemplate&&data.weapons.find(w=>ForgeMod.equipmentToGame(w.id)===modTemplate.inventoryList[0].IdVal);
  $('modTemplateStatus').textContent=modTemplate?'当前模板：'+modTemplate.mySetInfo.Name+' · '+w.typeName+'。可导出同类型武器的配装。':'导入同武器类型的模板后，可将计算结果导出到游戏。';
@@ -336,7 +340,23 @@ function acceptTemplateLocks(){
 let inventoryStock=null,inventoryStore=null,inventoryPageIndex=0;
 function inventoryWeapon(){return inventoryStock&&state.ownedInventoryId===inventoryStock.id?inventoryStock.byKey.get(state.ownedWeaponKey):undefined;}
 function inventoryRampage(){const id=inventoryWeapon()?.item.HyakuryuDecoId||0;return id===1048576?0:id;}
-function showPage(page){for(const name of ['planner','inventory','sim','guide']){$(name+'Page')?.classList.toggle('hidden',name!==page);$(name+'Tab')?.setAttribute?.('aria-pressed',String(name===page));}if(page==='inventory')renderInventory();if(page==='guide')globalThis.ForgeHandcraftUI?.refresh();}
+function showPage(page){for(const name of ['planner','inventory','sim','guide','damage']){$(name+'Page')?.classList.toggle('hidden',name!==page);$(name+'Tab')?.setAttribute?.('aria-pressed',String(name===page));}if(page==='inventory')renderInventory();if(page==='guide')globalThis.ForgeHandcraftUI?.refresh();if(page==='damage')ensureDamageUI().catch(e=>{$('damageRoot').textContent='无法载入伤害计算：'+e.message;});}
+async function ensureDamageUI(){
+ if(damageUI)return damageUI;
+ if(!damageReady)damageReady=(async()=>{
+  const embedded=$('embeddedDamageData'),catalog=embedded?JSON.parse(embedded.textContent):await fetch('./damage-data.json').then(r=>{if(!r.ok)throw Error('伤害数据HTTP '+r.status);return r.json();});
+  damageUI=ForgeDamageUI.create({data,catalog,element:$('damageRoot'),bridge:{goPlanner:()=>showPage('planner'),toast,currentWeapon:()=>{
+   const q=ForgeConfig.normalize(data,state),stock=inventoryWeapon();let item=q.options.ownedOnly?stock?.item:modTemplate?.inventoryList?.[0];
+   let config=ForgeWeaponOptions.resolveRequest(data,{...q,options:{...q.options,ownedOnly:false},weaponConfig:q.weaponConfig||ForgeWeaponOptions.defaults()},modTemplate).weaponConfig;
+   const w=data.weapons.find(w=>w.id===q.weaponId);if(item&&!q.options.ownedOnly&&data.weapons.find(v=>ForgeMod.equipmentToGame(v.id)===item.IdVal)?.type!==w.type)item=null;if(q.options.ownedOnly&&item)config.augment=ForgeWeaponOptions.fromItem(data,w.id,item);
+   if(config.bowgun===-1&&ForgeWeaponOptions.BOWGUN[w.type])config.bowgun=item?.BowgunCustomizeType||0;
+   delete config.insectKey;return {weaponId:q.weaponId,weaponConfig:config,rampageDecorationId:q.rampageDecorationId||0};
+  }}});return damageUI;
+ })().catch(error=>{damageReady=null;throw error;});return damageReady;
+}
+async function damageResult(index,append=false){
+ try{const result=found[index];if(!result)throw Error('该配装结果已更新');const request=JSON.parse(JSON.stringify(activeRequest)),snapshot=JSON.parse(JSON.stringify(result)),template=modTemplate?JSON.parse(JSON.stringify(modTemplate)):null,inventory=inventoryStock;showPage('damage');const ui=await ensureDamageUI();ui[append?'addResult':'importResult'](request,snapshot,{template,inventory});$('damagePage').scrollIntoView({behavior:'smooth',block:'start'});}catch(e){toast(e.message);}
+}
 function showInventoryPage(open){showPage(open?'inventory':'planner');}
 function syncOwnedMode(){
  $('ownedOnly').checked=!!state.options.ownedOnly;
@@ -356,7 +376,7 @@ function renderOwnedWeapons(){
  state.rampageDecorationId=inventoryRampage();
 }
 function setOwnedMode(on){
- if(busy)return;state.options.ownedOnly=!!on;
+ if(busy)return;state.options.ownedOnly=!!on;state.weaponConfig=ForgeWeaponOptions.defaults();
  if(on&&!inventoryStock){state.options.ownedOnly=false;toast('请先导入装备箱快照');showInventoryPage(true);syncOwnedMode();return;}
  if(on){if(state.ownedInventoryId!==inventoryStock.id){delete state.ownedArmorKeys;delete state.ownedCharmKey;}const rows=inventoryStock.entries.filter(e=>e.kind==='weapon'&&e.usable);if(!rows.length){state.options.ownedOnly=false;syncOwnedMode();toast('库存没有可计算的武器');return;}const e=(state.ownedInventoryId===inventoryStock.id&&rows.find(e=>e.key===state.ownedWeaponKey&&e.base.id===state.weaponId))||rows.find(e=>e.base.id===state.weaponId)||rows[0];state.weaponId=e.base.id;state.ownedWeaponKey=e.key;state.ownedInventoryId=inventoryStock.id;$('weaponType').value=e.base.type;$('rarity').value='all';$('weaponSearch').value='';}
  syncOwnedMode();renderWeapons();changed();
@@ -439,24 +459,35 @@ async function init(){
   try{state=ForgeConfig.normalize(data,saved||state);}catch{state=ForgeConfig.normalize(data,state);}
   await initializeInventory();
   globalThis.ForgeSimUI?.initialize(data,()=>!busy);
-  globalThis.ForgeHandcraftUI?.initialize(data,{context:()=>({request:ForgeConfig.normalize(data,state),inventory:inventoryStock?.raw}),canStart:()=>!busy&&!globalThis.ForgeSimUI?.isRunning(),busy:value=>{setBusy(value);if(value)$('cancel').classList.add('hidden');},toast,showPage});
+  globalThis.ForgeHandcraftUI?.initialize(data,{context:()=>({request:ForgeWeaponOptions.resolveRequest(data,ForgeConfig.normalize(data,state),modTemplate),inventory:inventoryStock?.raw}),canStart:()=>!busy&&!globalThis.ForgeSimUI?.isRunning(),busy:value=>{setBusy(value);if(value)$('cancel').classList.add('hidden');},toast,showPage});
   globalThis.ForgeExtensionUI?.initialize(data,{
-   context:()=>({request:ForgeConfig.normalize(data,state),inventory:inventoryStock?.raw,initialResults:found}),
+   context:()=>({request:ForgeWeaponOptions.resolveRequest(data,ForgeConfig.normalize(data,state),modTemplate),inventory:inventoryStock?.raw,initialResults:found}),
    canStart:()=>!busy&&!globalThis.ForgeSimUI?.isRunning(),
    toast,
    busy:value=>{setBusy(value);if(value)$('cancel').classList.add('hidden');},
    present:(result,request,label)=>{activeRequest=JSON.parse(JSON.stringify(request));found=[result];resultPage=0;renderResults();$('empty').classList.add('hidden');$('statusMessage').classList.remove('hidden');$('statusMessage').textContent='技能扩展对应方案：'+label+'。技能增量相对分析开始时的目标。';$('results').scrollIntoView({behavior:'smooth',block:'start'});}
   });
   const types=new Map(data.weapons.map(w=>[w.type,w.typeName]));$('weaponType').innerHTML=[...types].map(([id,name])=>'<option value="'+id+'">'+esc(name)+'</option>').join('');
-  const initial=data.weapons.find(w=>w.id===state.weaponId);$('weaponType').value=initial.type;if(initial.rarity!==10)$('rarity').value='all';syncOptions();renderWeapons();setBusy(false);$('share').disabled=false;$('importConfig').disabled=false;$('importPlan').disabled=false;
-  try{const template=localStorage.getItem('sunbreak-forge-mod-template-v1');if(template)modTemplate=ForgeMod.parse(data,template);}catch{modTemplate=null;}renderModTemplate();
+  weaponOptionsUI=ForgeWeaponOptionsUI.create({data,element:$('weaponOptions'),state:()=>state,template:()=>modTemplate,inventory:()=>inventoryStock,isBusy:()=>busy,onChange:()=>{const w=data.weapons.find(w=>w.id===state.weaponId),d=data.rampageDecorations.find(d=>d.gameId===state.rampageDecorationId);if(!state.options.ownedOnly&&d&&d.slot>ForgeMod.rampageSlot(data,w,modTemplate,state)){state.rampageDecorationId=0;toast('当前武器的百龙孔放不下原百龙珠，已改为空置');}renderRampage();changed();}});
+ const initial=data.weapons.find(w=>w.id===state.weaponId);$('weaponType').value=initial.type;if(initial.rarity!==10)$('rarity').value='all';syncOptions();renderWeapons();setBusy(false);$('share').disabled=false;$('importConfig').disabled=false;$('importPlan').disabled=false;
+  try{const template=localStorage.getItem('sunbreak-forge-mod-template-v1');if(template)modTemplate=ForgeMod.parse(data,template);}catch{modTemplate=null;}renderModTemplate();if(location.hash==='#damage')showPage('damage');
  }catch(e){$('loadError').classList.remove('hidden');$('loadError').textContent='无法载入装备数据：'+e.message+'。请刷新重试。';}
 }
 $('rampageSelect').onchange=selectRampage;
 $('rampageSearch').oninput=()=>{if(!$('rampageSearch').value.trim()){renderRampage();return;}renderRampage(false);if(+$('rampageSelect').value>=0)selectRampage();};
 $('weaponType').onchange=()=>{renderWeapons(false);changed();};$('rarity').onchange=()=>{renderWeapons();changed();};$('weaponSearch').oninput=()=>{renderWeapons();changed();};$('weaponSelect').onchange=()=>{renderWeapon();changed();};
 for(const id of ['sex','rank','seconds','limit','searchMode','resultSort'])$(id).onchange=()=>{state.options[id]=['seconds','limit'].includes(id)?+$(id).value:$(id).value;syncSearchMode();renderFixed();changed();};
-for(const id of ['augment','deleteSkills','noCharm','fixedCharms','defenseFallback'])$(id).onchange=()=>{state.options[id]=$(id).checked;if(id==='augment'){$('deleteSkills').disabled=!$(id).checked;$('defenseFallback').disabled=!$(id).checked;}if(id==='noCharm'&&$(id).checked){delete state.ownedCharmKey;delete state.options.fixedCharm;renderFixed();}changed();};
+for(const id of ['augment','deleteSkills','noCharm','fixedCharms'])$(id).onchange=()=>{state.options[id]=$(id).checked;if(id==='augment'){$('deleteSkills').disabled=!$(id).checked;$('defenseFallback').disabled=!$(id).checked;}if(id==='noCharm'&&$(id).checked){delete state.ownedCharmKey;delete state.options.fixedCharm;renderFixed();}changed();};
+$('defenseFallback').onchange=()=>{
+ if(state.options.defenseFallback&&!$('defenseFallback').checked){syncDefenseFallback();pendingDefenseFallbackState=state;$('defenseFallbackDialog').showModal();$('keepDefenseFallback').focus();return;}
+ state.options.defenseFallback=$('defenseFallback').checked;syncDefenseFallback();changed();
+};
+$('keepDefenseFallback').onclick=()=>$('defenseFallbackDialog').close();
+$('confirmDisableDefenseFallback').onclick=()=>{
+ if(state===pendingDefenseFallbackState&&!busy&&!state.options.ownedOnly&&state.options.augment){state.options.defenseFallback=false;syncDefenseFallback();changed();}
+ $('defenseFallbackDialog').close();
+};
+$('defenseFallbackDialog').onclose=()=>{pendingDefenseFallbackState=null;};
 $('targetSkills').onclick=event=>{const remove=event.target.closest('[data-remove]');const level=event.target.closest('[data-level]');if(remove)state.skills=state.skills.filter(s=>s.id!==+remove.dataset.remove);else if(level){const r=state.skills.find(s=>s.id===+level.dataset.level);r.level=Math.max(1,Math.min(skill(r.id).max,r.level+ +level.dataset.delta));}else return;renderTargets();changed();};
 $('sortSkills').onclick=()=>{state.skills.sort(ForgeConfig.compareSkills);renderTargets();save();toast('已按等级降序、同级ID升序排列');};
 $('clearSkills').onclick=()=>{state.skills=[];renderTargets();changed();};$('preset').onclick=()=>{state.skills=[{id:0,level:7},{id:5,level:7},{id:7,level:3},{id:6,level:3},{id:205,level:1}];renderTargets();changed();toast('已载入通用物理目标');};
@@ -467,7 +498,7 @@ document.querySelectorAll('[data-close]').forEach(button=>button.onclick=()=>$(b
 for(const id of ['skillDialog','rulesDialog','configDialog','modDialog','modExportDialog','equipmentDialog','charmDialog','templateLocksDialog','shareImageDialog','planDialog'])$(id).onclick=event=>{if(event.target===$(id)){const rect=$(id).getBoundingClientRect();if(event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom)$(id).close();}};
 $('rulesButton').onclick=$('aboutButton').onclick=()=>$('rulesDialog').showModal();$('solve').onclick=start;
 $('cancel').onclick=()=>{finish();$('statusMessage').classList.remove('hidden');$('statusMessage').textContent='搜索已停止'+(found.length?'，保留已校验通过的'+found.length+'套方案。':'。未找到结果不表示无解。');if(!found.length)$('empty').classList.remove('hidden');};
-$('results').onclick=event=>{const image=event.target.closest('[data-share-image]');if(image){shareResult(+image.dataset.shareImage);return;}const lock=event.target.closest('[data-lock-result]');if(lock){lockResult(+lock.dataset.lockResult);return;}const modButton=event.target.closest('[data-export-mod]');if(modButton){exportMod(+modButton.dataset.exportMod);return;}const button=event.target.closest('[data-export]');if(button)exportResult(+button.dataset.export);};
+$('results').onclick=event=>{const compareButton=event.target.closest('[data-damage-compare]');if(compareButton){damageResult(+compareButton.dataset.damageCompare,true);return;}const damageButton=event.target.closest('[data-damage-result]');if(damageButton){damageResult(+damageButton.dataset.damageResult);return;}const image=event.target.closest('[data-share-image]');if(image){shareResult(+image.dataset.shareImage);return;}const lock=event.target.closest('[data-lock-result]');if(lock){lockResult(+lock.dataset.lockResult);return;}const modButton=event.target.closest('[data-export-mod]');if(modButton){exportMod(+modButton.dataset.exportMod);return;}const button=event.target.closest('[data-export]');if(button)exportResult(+button.dataset.export);};
 $('importMod').onclick=openModImport;$('applyModTemplate').onclick=()=>applyMod('template');$('applyModFull').onclick=()=>applyMod('full');
 $('importPlan').onclick=openPlanImport;$('applyPlan').onclick=applyPlan;
 $('planDropZone').onclick=()=>$('planFile').click();
@@ -508,8 +539,8 @@ document.querySelectorAll('.controls input,.controls select,.controls button').f
 init();
 
 $('inventoryCategories').onclick=e=>{const button=e.target.closest('[data-inventory-kind]');if(!button)return;$('inventoryKind').value=button.dataset.inventoryKind;inventoryPageIndex=0;renderInventory();};
-$('simTab').onclick=()=>showPage('sim');$('guideTab').onclick=()=>showPage('guide');$('plannerTab').onclick=()=>showInventoryPage(false);$('inventoryTab').onclick=()=>showInventoryPage(true);$('downloadInventoryLua').onclick=downloadInventoryLua;
-$('ownedOnly').onchange=()=>setOwnedMode($('ownedOnly').checked);$('ownedWeaponSelect').onchange=()=>{state.ownedWeaponKey=$('ownedWeaponSelect').value;state.rampageDecorationId=inventoryRampage();renderRampage();changed();};
+$('damageTab').onclick=()=>showPage('damage');$('simTab').onclick=()=>showPage('sim');$('guideTab').onclick=()=>showPage('guide');$('plannerTab').onclick=()=>showInventoryPage(false);$('inventoryTab').onclick=()=>showInventoryPage(true);$('downloadInventoryLua').onclick=downloadInventoryLua;
+$('ownedOnly').onchange=()=>setOwnedMode($('ownedOnly').checked);$('ownedWeaponSelect').onchange=()=>{state.ownedWeaponKey=$('ownedWeaponSelect').value;state.rampageDecorationId=inventoryRampage();state.weaponConfig=ForgeWeaponOptions.defaults();renderRampage();weaponOptionsUI?.render();changed();};
 $('inventoryDrop').onclick=()=>$('inventoryFile').click();$('inventoryFile').onchange=()=>{if($('inventoryFile').files?.length===1)importInventoryFile($('inventoryFile').files[0]);$('inventoryFile').value='';};
 for(const name of ['ondragover','ondragenter'])$('inventoryDrop')[name]=e=>{e.preventDefault();$('inventoryDrop').classList.add('drag-over');};$('inventoryDrop').ondragleave=()=>$('inventoryDrop').classList.remove('drag-over');$('inventoryDrop').ondrop=e=>{e.preventDefault();$('inventoryDrop').classList.remove('drag-over');if(e.dataTransfer?.files?.length===1)importInventoryFile(e.dataTransfer.files[0]);else toast('每次请选择一份库存JSON');};
 for(const id of ['inventoryKind','inventorySort','inventorySortDirection'])$(id).onchange=()=>{inventoryPageIndex=0;renderInventory();};$('inventorySearch').oninput=()=>{inventoryPageIndex=0;renderInventory();};$('inventoryPrev').onclick=()=>{inventoryPageIndex--;renderInventory();};$('inventoryNext').onclick=()=>{inventoryPageIndex++;renderInventory();};

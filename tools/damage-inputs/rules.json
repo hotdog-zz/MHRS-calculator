@@ -1,0 +1,615 @@
+{
+  "version": "Sunbreak final 16.x",
+  "sources": [
+    "https://kuroyonhon.com/mhrisesb/d/dame.php",
+    "https://kuroyonhon.com/mhrisesb/memo/18.php",
+    "https://kuroyonhon.com/mhrisesb/program/skill.php",
+    "https://kuroyonhon.com/mhrisesb/memo/3.php",
+    "https://kuroyonhon.com/mhrisesb/memo/15.php",
+    "https://kuroyonhon.com/mhrisesb/memo/14.php"
+  ],
+  "rounding": {
+    "panel": "floor(x+0.1), aka 八捨九入; exact floating point boundary needs game validation",
+    "damage": "round physical and element separately per hit, then add",
+    "expectation": "weight the already rounded conditional hit totals",
+    "bowgunElementPanel": "do NOT apply panel round; keep fractional element"
+  },
+  "sharpness": {
+    "raw": [
+      0.5,
+      0.75,
+      1,
+      1.05,
+      1.2,
+      1.32,
+      1.39
+    ],
+    "element": [
+      0.25,
+      0.5,
+      0.75,
+      1,
+      1.0625,
+      1.15,
+      1.25
+    ]
+  },
+  "dual_blades": {
+    "normal": {
+      "raw": 1,
+      "element": 1
+    },
+    "archdemon": {
+      "raw": 1,
+      "element": 1.2
+    },
+    "demon": {
+      "raw": 1,
+      "element": 1.35
+    },
+    "feral": {
+      "raw": 1.2,
+      "element": 1
+    }
+  },
+  "long_sword": {
+    "gaugeRaw": [
+      1,
+      1.04,
+      1.08,
+      1.12
+    ],
+    "gaugeElement": [
+      1,
+      1.04,
+      1.08,
+      1.12
+    ],
+    "source": "https://kuroyonhon.com/mhrisesb/memo/3.php",
+    "caveat": "Some gauge-consuming/raising actions use different pre/post-gauge stats for physical versus elemental portions; color-specific motion data must not be multiplied twice."
+  },
+  "critical": {
+    "positiveRaw": [
+      1.25,
+      1.3,
+      1.35,
+      1.4
+    ],
+    "negativeRaw": 0.75,
+    "element": [
+      1,
+      1.05,
+      1.1,
+      1.15
+    ],
+    "negativeElement": 1,
+    "weaknessExploitMinPhysicalHZ": 45,
+    "weaknessExploitAffinity": [
+      0,
+      15,
+      30,
+      50
+    ],
+    "critEye": [
+      0,
+      5,
+      10,
+      15,
+      20,
+      25,
+      30,
+      40
+    ],
+    "maxMight": [
+      0,
+      10,
+      20,
+      30
+    ]
+  },
+  "attackBoost": {
+    "multiply": [
+      1,
+      1,
+      1,
+      1,
+      1.05,
+      1.06,
+      1.08,
+      1.1
+    ],
+    "add": [
+      0,
+      3,
+      6,
+      9,
+      7,
+      8,
+      9,
+      10
+    ]
+  },
+  "elementAttack": {
+    "multiply": [
+      1,
+      1,
+      1,
+      1.05,
+      1.1,
+      1.2
+    ],
+    "add": [
+      0,
+      2,
+      3,
+      4,
+      4,
+      4
+    ]
+  },
+  "dereliction": {
+    "blueRaw": [
+      [
+        15,
+        20,
+        25
+      ],
+      [
+        20,
+        25,
+        30
+      ],
+      [
+        25,
+        30,
+        35
+      ]
+    ],
+    "redElement": [
+      [
+        5,
+        8,
+        12
+      ],
+      [
+        7,
+        12,
+        15
+      ],
+      [
+        10,
+        15,
+        20
+      ]
+    ]
+  },
+  "mailOfHellfire": {
+    "redRaw": [
+      0,
+      15,
+      25,
+      35
+    ],
+    "blueElement": [
+      1,
+      1.05,
+      1.1,
+      1.2
+    ]
+  },
+  "strife": {
+    "lowElement": [
+      1,
+      1.05,
+      1.1,
+      1.15
+    ],
+    "lowAffinity": [
+      0,
+      5,
+      10,
+      10
+    ],
+    "highElement": [
+      1,
+      1.1,
+      1.15,
+      1.2
+    ],
+    "highAffinity": [
+      0,
+      10,
+      15,
+      20
+    ],
+    "highRequiresRedHealthFraction": 0.6
+  },
+  "burst": {
+    "firstFour": {
+      "raw": 5,
+      "element": 5
+    },
+    "fivePlus": {
+      "dual_blades": {
+        "raw": [
+          10,
+          12,
+          15
+        ],
+        "element": [
+          6,
+          8,
+          12
+        ]
+      },
+      "bowguns": {
+        "raw": [
+          8,
+          9,
+          10
+        ],
+        "element": [
+          6,
+          7,
+          8
+        ]
+      },
+      "bow": {
+        "raw": [
+          8,
+          9,
+          10
+        ],
+        "element": [
+          6,
+          8,
+          10
+        ]
+      },
+      "other": {
+        "raw": [
+          10,
+          12,
+          15
+        ],
+        "element": [
+          8,
+          10,
+          15
+        ]
+      }
+    }
+  },
+  "bloodAwakening": {
+    "melee": {
+      "tier1Raw": [
+        5,
+        5,
+        15
+      ],
+      "tier1Element": [
+        5,
+        5,
+        15
+      ],
+      "tier2Raw": [
+        10,
+        20,
+        40
+      ],
+      "tier2Element": [
+        10,
+        20,
+        30
+      ]
+    },
+    "ranged": {
+      "tier1Raw": [
+        4,
+        4,
+        10
+      ],
+      "tier1Element": [
+        4,
+        4,
+        8
+      ],
+      "tier2Raw": [
+        8,
+        15,
+        25
+      ],
+      "tier2Element": [
+        8,
+        10,
+        15
+      ]
+    }
+  },
+  "dragonConversion": {
+    "passiveAllResist": [
+      0,
+      3,
+      5,
+      10
+    ],
+    "blueBuffAllResist": [
+      0,
+      10,
+      15,
+      15
+    ],
+    "redMeleeConversion": [
+      0,
+      0.15,
+      0.15,
+      0.25
+    ],
+    "redRangedConversion": [
+      0,
+      0.04,
+      0.04,
+      0.08
+    ],
+    "positiveResistOnly": true,
+    "perResistCap": 50,
+    "flatElementAddedAfterElementAttackMultiplication": true,
+    "bowgunKeepFractional": true
+  },
+  "furiousRedAllResist": [
+    0,
+    5,
+    10,
+    20
+  ],
+  "stormSoulElementThunderDragon": [
+    1,
+    1.05,
+    1.1,
+    1.15
+  ],
+  "teostraBlessingFire": [
+    1,
+    1.05,
+    1.1
+  ],
+  "kushalaBlessingWaterIce": [
+    1,
+    1.05,
+    1.1
+  ],
+  "elementExploitSkill": {
+    "minHZ": 20,
+    "multiply": [
+      1,
+      1.1,
+      1.125,
+      1.15
+    ]
+  },
+  "elementExploitRampage": {
+    "minHZ": 25,
+    "multiply": 1.15
+  },
+  "frenzy": {
+    "infectedRaw": [
+      10,
+      15,
+      20
+    ],
+    "infectedElement": [
+      5,
+      7,
+      10
+    ],
+    "curedAffinity": [
+      20,
+      25,
+      25
+    ]
+  },
+  "bowgun": {
+    "rapidRaw": 0.7,
+    "rapidElement": 0.5,
+    "rapidSkill": [
+      1,
+      1.05,
+      1.1,
+      1.2
+    ],
+    "lbgLongBarrel": 1.049,
+    "lbgLongBarrelTune2": 1.075,
+    "hbgPowerBarrel": 1.125,
+    "hbgPowerBarrelTune2": 1.149,
+    "barrelOrder": "floor(native raw * barrel), then add weapon augments/unlock raw, then skill multipliers/additions; tune2 reference uses panel 八捨九入 instead of floor, investigate boundary",
+    "elementDamage": "rawAttack/100 * elementalAmmoValue * elemHitZone/100 * rapid * element-critical * relevant modifiers; ordinary ammoStrength does not boost elemental portion",
+    "criticalDistance": 1,
+    "nearDistance": 0.8,
+    "farDistance": 0.1,
+    "distanceCaveats": [
+      "Spread has no near-distance penalty",
+      "Slicing explosions, sticky/cluster explosions have no distance modifier",
+      "Element portions do not receive distance modifier"
+    ],
+    "chargeRawAndElement": [
+      1,
+      1.5,
+      1.8,
+      2.2
+    ]
+  },
+  "resuscitateRaw": [
+    0,
+    5,
+    10,
+    20
+  ],
+  "resentmentRaw": [
+    0,
+    5,
+    10,
+    15,
+    20,
+    25
+  ],
+  "peakPerformanceRaw": [
+    0,
+    5,
+    10,
+    20
+  ],
+  "counterstrikeRaw": [
+    0,
+    10,
+    15,
+    25
+  ],
+  "coalescence": {
+    "raw": [
+      0,
+      12,
+      15,
+      18
+    ],
+    "element": [
+      0,
+      2,
+      3,
+      4
+    ]
+  },
+  "foray": {
+    "raw": [
+      0,
+      10,
+      10,
+      15
+    ],
+    "affinity": [
+      0,
+      0,
+      10,
+      20
+    ]
+  },
+  "agitator": {
+    "raw": [
+      0,
+      4,
+      8,
+      12,
+      16,
+      20
+    ],
+    "affinity": [
+      0,
+      3,
+      5,
+      7,
+      10,
+      15
+    ]
+  },
+  "offensiveGuard": [
+    1,
+    1.05,
+    1.1,
+    1.15
+  ],
+  "sneakAttack": [
+    1,
+    1.05,
+    1.1,
+    1.2
+  ],
+  "ammoStrength": [
+    1,
+    1.05,
+    1.1,
+    1.2
+  ],
+  "statusTriggerDamage": [
+    1,
+    1.1,
+    1.15,
+    1.2
+  ],
+  "bow": {
+    "chargeRaw": [
+      0.65,
+      1,
+      1.25,
+      1.35
+    ],
+    "chargeElement": [
+      0.8,
+      1,
+      1.1,
+      1.2
+    ],
+    "chargeElementRound": "Apply panel round after this charge multiplication, before final damage; applies Dragon Piercer as well.",
+    "powerCoating": 1.35,
+    "closeCoating": 1.2,
+    "normalCriticalDistance": 1,
+    "nearDistance": 0.8,
+    "farDistance": 0.2,
+    "distanceAffectsElement": false,
+    "boltBoostRaw": 1.15,
+    "boltBoostElement": 1.1,
+    "aerialAimRaw": 1.3,
+    "aerialAimElement": 1.3,
+    "source": "https://kuroyonhon.com/mhrisesb/memo/15.php"
+  },
+  "attackOrder": {
+    "genericSkillPercentages": "multiply each coefficient, e.g. Attack7 1.1 × OffensiveGuard3 1.15, not 1.25",
+    "flatSkillAdds": "added after all those multipliers. Attack7 flat10 is not multiplied by OffensiveGuard.",
+    "barrel": "native raw only, then weapon augment and unlock raw; no double weapon crafting",
+    "confirmedExample": {
+      "nativeRaw": 310,
+      "attack7": 351,
+      "offensiveGuard3": 356,
+      "both": 402
+    },
+    "referenceCases": [
+      "naked.json",
+      "naked-attack7.json",
+      "naked-guard3.json",
+      "naked-atk7guard3.json"
+    ]
+  },
+  "elementOrder": {
+    "multiply": [
+      "base element plus weapon crafting/unlock",
+      "weapon stance",
+      "Mail of Hellfire",
+      "Strife",
+      "Blessing",
+      "Stormsoul",
+      "element attack multiplier"
+    ],
+    "thenAdd": [
+      "element attack flat",
+      "Dereliction",
+      "Coalescence",
+      "Burst",
+      "Blood Awakening",
+      "Dragon Conversion"
+    ],
+    "then": [
+      "panel round unless bowgun",
+      "bow charge multiplied then panel round",
+      "element song multiplied then panel round"
+    ],
+    "confirmedCases": {
+      "ice27Ice5Kushala2": 39,
+      "dragon40Dragon5": 52,
+      "dragon40Dragon5Mail3": 61,
+      "dragon40Dragon5Strife3": 61,
+      "dragon40Dragon5Mail3Strife3": 73,
+      "dragon40Dragon5Burst3": 64,
+      "dragon40Dragon5Mail3Burst3": 73,
+      "dragon40Dragon5Dereliction3Q3": 72,
+      "dragon40Dragon5Conversion3Resist132": 85
+    }
+  }
+}

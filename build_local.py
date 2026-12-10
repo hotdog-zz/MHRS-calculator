@@ -10,18 +10,24 @@ def safe_script(text):return re.sub(r'</script',r'<\/script',text,flags=re.I)
 html=(R/'dist/index.html').read_text()
 css=(R/'dist/style.css').read_text()
 html=html.replace('<link rel="stylesheet" href="./style.css">','<style>'+css+'</style>')
+html=html.replace('<link rel="stylesheet" href="./damage.css">','<style>'+(R/'dist/damage.css').read_text()+'</style>')
 icon='data:image/svg+xml;base64,'+b64((R/'dist/mark.svg').read_bytes())
 html=html.replace('./mark.svg',icon)
-for name in ['engine.js','config.js','mod.js','inventory.js','file-import.js','vendor/qrcode.js','vendor/jsQR.js','vendor/lz-string.js','share.js','search-pool.js','resource-templates.js','extensions.js','extension-ui.js','augment-sim.js','augment-ui.js','handcraft.js','handcraft-ui.js','app.js']:
+for name in ['damage.js','damage-compare.js','damage-ui.js','weapon-options.js','weapon-options-ui.js','engine.js','config.js','mod.js','inventory.js','file-import.js','vendor/qrcode.js','vendor/jsQR.js','vendor/lz-string.js','share.js','search-pool.js','resource-templates.js','extensions.js','extension-ui.js','augment-sim.js','augment-ui.js','handcraft.js','handcraft-pool.js','handcraft-ui.js','app.js']:
     html=html.replace(f'<script src="./{name}" defer></script>','')
-worker=(R/'dist/vendor/highs.js').read_text()+'\n'+(R/'dist/engine.js').read_text()+'\n'+(R/'dist/config.js').read_text()+'\n'+(R/'dist/mod.js').read_text()+'\n'+(R/'dist/inventory.js').read_text()+'\n'+(R/'dist/worker.js').read_text().split('\n',1)[1]
+worker=(R/'dist/weapon-options.js').read_text()+'\n'+(R/'dist/vendor/highs.js').read_text()+'\n'+(R/'dist/engine.js').read_text()+'\n'+(R/'dist/config.js').read_text()+'\n'+(R/'dist/mod.js').read_text()+'\n'+(R/'dist/inventory.js').read_text()+'\n'+(R/'dist/worker.js').read_text().split('\n',1)[1]
 embedded='\n<script id="embeddedData" type="application/json">'+(R/'dist/data.json').read_text().replace('<','\\u003c')+'</script>'
 embedded+='\n<script id="embeddedWasm" type="application/octet-stream">'+b64((R/'dist/vendor/highs.wasm').read_bytes())+'</script>'
 embedded+='\n<script id="embeddedWorker" type="application/octet-stream">'+b64(worker.encode())+'</script>'
+embedded+='\n<script>'+safe_script((R/'dist/weapon-options.js').read_text())+'</script>'
 embedded+='\n<script>'+safe_script((R/'dist/engine.js').read_text())+'</script>'
 embedded+='\n<script>'+safe_script((R/'dist/config.js').read_text())+'</script>'
 embedded+='\n<script>'+safe_script((R/'dist/mod.js').read_text())+'</script>'
 embedded+='\n<script>'+safe_script((R/'dist/inventory.js').read_text())+'</script>'
+embedded+='\n<script>'+safe_script((R/'dist/weapon-options-ui.js').read_text())+'</script>'
+embedded+='\n<script id="embeddedDamageData" type="application/json">'+(R/'dist/damage-data.json').read_text().replace('<','\\u003c')+'</script>'
+for name in ['damage.js','damage-compare.js','damage-ui.js']:
+    embedded+='\n<script>'+safe_script((R/'dist'/name).read_text())+'</script>'
 embedded+='\n<script id="embeddedInventoryLua" type="application/octet-stream">'+b64((R/'dist/EquipmentLoadoutsManager.lua').read_bytes())+'</script>'
 embedded+='\n<script>'+safe_script((R/'dist/file-import.js').read_text())+'</script>'
 for name in ['vendor/qrcode.js','vendor/jsQR.js','vendor/lz-string.js','share.js']:
@@ -37,9 +43,9 @@ embedded+='\n<script>'+safe_script((R/'dist/augment-sim.js').read_text())+'</scr
 embedded+='\n<script>'+safe_script((R/'dist/augment-ui.js').read_text())+'</script>'
 sim_worker=(R/'dist/augment-sim.js').read_text()+'\n'+(R/'dist/augment-worker.js').read_text().split('\n',1)[1]
 embedded+='\n<script id="embeddedAugmentWorker" type="application/octet-stream">'+b64(sim_worker.encode())+'</script>'
-for name in ['handcraft.js','handcraft-ui.js']:
+for name in ['handcraft.js','handcraft-pool.js','handcraft-ui.js']:
     embedded+='\n<script>'+safe_script((R/'dist'/name).read_text())+'</script>'
-guide_worker=worker.rsplit((R/'dist/worker.js').read_text().split('\n',1)[1],1)[0]+(R/'dist/probability.js').read_text()+'\n'+(R/'dist/handcraft.js').read_text()+'\n'+(R/'dist/stargazing.js').read_text()+'\n'+(R/'dist/equivalent-objective.js').read_text()+'\n'+(R/'dist/handcraft-worker.js').read_text().split('\n',1)[1]
+guide_worker=worker.rsplit((R/'dist/worker.js').read_text().split('\n',1)[1],1)[0]+(R/'dist/probability.js').read_text()+'\n'+(R/'dist/handcraft.js').read_text()+'\n'+(R/'dist/stargazing.js').read_text()+'\n'+(R/'dist/handcraft-pool.js').read_text()+'\n'+(R/'dist/handcraft-master.js').read_text()+'\n'+(R/'dist/equivalent-objective.js').read_text()+'\n'+(R/'dist/handcraft-worker.js').read_text().split('\n',1)[1]
 embedded+='\n<script id="embeddedHandcraftWorker" type="application/octet-stream">'+b64(guide_worker.encode())+'</script>'
 embedded+='\n<script id="embeddedProbabilityIndex" type="application/json">'+(R/'dist/probability/index.json').read_text()+'</script>'
 embedded+='\n<script id="embeddedProbabilityBook" type="application/octet-stream">'+b64((R/'dist/probability/codebook.json.gz').read_bytes())+'</script>'
@@ -60,21 +66,24 @@ readme=(R/'README.md').read_text()
 version=json.loads((R/'package.json').read_text())['version']
 release=version.split('-',1)[0]
 assert re.fullmatch(r'\d+\.\d+\.\d+',release),'Expected a semantic release version'
-zip_path=OUT/('MHRScalculator-'+release.replace('.','')+'.zip')
+zip_path=OUT/('MHRScalculator-'+version.replace('.','')+'.zip')
 with zipfile.ZipFile(zip_path,'w',zipfile.ZIP_DEFLATED,compresslevel=6) as z:
     z.write(standalone,'MHRScalculator/SunbreakForge.html')
     z.writestr('MHRScalculator/README.md',readme)
-    for name in ['start_local.py','start-windows.bat','start-macos.command','start-linux.sh','package.json','build_local.py','LICENSE.txt','AGENTS.md']:
+    for name in ['start_local.py','start-windows.bat','start-macos.command','start-linux.sh','package.json','build_local.py','prepare_data.py','LICENSE.txt','AGENTS.md']:
         z.write(R/name,'MHRScalculator/'+name)
     for p in sorted((R/'dist').rglob('*')):
         if p.is_file() and 'downloads' not in p.relative_to(R/'dist').parts:z.write(p,'MHRScalculator/'+p.relative_to(R).as_posix())
+    for p in sorted((R/'tools').rglob('*')):
+        if not p.is_file() or p.suffix not in ['.py','.json','.cjs']:continue
+        z.write(p,'MHRScalculator/'+p.relative_to(R).as_posix())
     for p in sorted((R/'tests').glob('*')):
         if p.is_file():z.write(p,'MHRScalculator/'+p.relative_to(R).as_posix())
     for p in sorted((R/'docs').rglob('*')):
         if p.is_file():z.write(p,'MHRScalculator/'+p.relative_to(R).as_posix())
 # The lightweight package embeds exactly the same page and probability tables.
 # Its README does not point at directories or launchers absent from this package.
-html_zip_path=OUT/('MHRScalculator-'+release.replace('.','')+'-html.zip')
+html_zip_path=OUT/('MHRScalculator-'+version.replace('.','')+'-html.zip')
 html_readme=readme
 fallback_start=html_readme.index('如果浏览器无法直接打开HTML')
 fallback_end=html_readme.index('## 配装工房',fallback_start)

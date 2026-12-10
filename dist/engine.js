@@ -1,6 +1,7 @@
 /* Sunbreak final-state set search. Plain JS shared by browser Worker and Node tests. */
 (function(root){
 'use strict';
+const W=root.ForgeWeaponOptions||(typeof require==='function'?require('./weapon-options.js'):null);
 const PARTS=['head','chest','arm','waist','leg'];
 const HUNTER_DEFENSE=1;
 const PART_NAMES={head:'头部',chest:'身体',arm:'腕部',waist:'腰部',leg:'脚部'};
@@ -105,6 +106,9 @@ class LP{
  text(){return 'Minimize\n obj:'+this.expression(this.objective)+'\nSubject To\n'+this.rows.map((x,i)=>' c'+i+':'+this.expression(x.terms)+' '+x.op+' '+x.rhs).join('\n')+'\nBounds\n dummy = 0\n'+this.vars.filter(v=>v.ub!==1).map(v=>' 0 <= '+v.n+' <= '+v.ub).join('\n')+'\nGeneral\n'+this.vars.filter(v=>v.ub!==1).map(v=>' '+v.n).join('\n')+'\nBinary\n'+this.vars.filter(v=>v.ub===1).map(v=>' '+v.n).join('\n')+'\nEnd\n';}
 }
 function numericAttribute(atom){if(atom.category===13)return 'defense';const i=Math.floor((atom.id-89)/10);return ['fire','water','thunder','ice','dragon'][i];}
+const RESISTANCE_KEYS=['fire','water','thunder','ice','dragon'];
+function resistanceScore(result){return sum(RESISTANCE_KEYS.map(key=>result.resistances?.[key]||0));}
+function isResistanceOrder(order){return order==='resistanceSumDesc'||order==='resistanceSumAsc';}
 function isDedicatedFallback(atom){return atom?.category===13&&[70,71,72].includes(atom.id);}
 function isOrdinaryAtom(atom){return !!atom&&[13,14,19,20].includes(atom.category)&&!isDedicatedFallback(atom)&&atom.id!==61&&(atom.standardWeight==null||atom.standardWeight>0);}
 function orderedAtoms(data,armor,atoms,{introduceSkills=false}={}){
@@ -276,7 +280,7 @@ function buildModel(data,request,armors,charms,excluded=[]){
  const lp=new LP(),skillIndex=new Map(data.skills.map(s=>[s.id,s]));
  const skillTerms=Object.fromEntries(request.skills.map(s=>[s.id,[]]));const capacity=[[],[],[],[]];const pieces=[];
  const options={augment:true,deleteSkills:true,...request.options};
- const fullFallback=options.defenseFallback&&options.searchMode==='time'&&(options.resultSort||'defense')==='defense';
+ const resistanceObjective=isResistanceOrder(options.resultSort),fullFallback=options.defenseFallback&&options.searchMode==='time'&&((options.resultSort||'defense')==='defense'||resistanceObjective);
  for(const a of armors){
   const x=lp.variable('a',1,a.ownedMetrics?.records||0);const fixed=request.options?.fixedArmors?.[a.part];
   if(fixed&&fixed.id!==a.id)throw new Error('固定防具候选不一致');
@@ -311,12 +315,13 @@ function buildModel(data,request,armors,charms,excluded=[]){
   const resistanceRefunds=new Set();
   if(active)for(const atom of pool){
    if(!isOrdinaryAtom(atom)||![13,14].includes(atom.category)||atom.cost===0)continue;
-   // Positive resistance cannot improve any modeled goal. Every negative outcome
-   // and positive defense outcome is retained; no fabricated refund constants.
-   if(atom.category===14&&atom.cost>0)continue;
+   // A resistance objective needs every (cost,value) class, including gains.
+   // Attributes remain exchangeable and are restored by balanceResistances.
+   // Other objectives keep their existing refund-only projection.
+   if(atom.category===14&&atom.cost>0&&!resistanceObjective)continue;
    for(const v of atom.values){
     if(!v.value||v.weight<=0)continue;
-    if(atom.category===14&&atom.cost<0){if(resistanceRefunds.has(atom.cost))continue;resistanceRefunds.add(atom.cost);}
+    if(atom.category===14&&(atom.cost<0||resistanceObjective)){const key=resistanceObjective?atom.cost+':'+v.value:atom.cost;if(resistanceRefunds.has(key))continue;resistanceRefunds.add(key);}
     const n=lp.variable('num',7,1+Math.abs(Math.min(0,v.value))*0.001);rec.push([1,n]);cost.push([atom.cost,n]);if(atom.category===13)def.push([v.value,n]);numeric.push({n,atom:atom.id,value:v.value,valueIndex:v.value_index,attribute:numericAttribute(atom)});
    }
   }
@@ -375,7 +380,7 @@ function buildModel(data,request,armors,charms,excluded=[]){
   // a valid positive closing effect can rescue a negative intermediate value.
   const closingMax=postFallback?Math.max(0,...pool.filter(v=>v.category===13&&v.cost>0).flatMap(v=>v.values.filter(o=>o.weight>0).map(o=>o.value))):0;
   lp.constraint([...def,[closingMax,x]],'>=',0);
-  pieces.push({x,a,edits,numeric,choices,postFallback,fallbackSelectors,failureWitnesses});
+  pieces.push({x,a,edits,numeric,choices,postFallback,fallbackSelectors,failureWitnesses,resistanceAggregate:resistanceObjective});
  }
  for(const part of PARTS)lp.constraint(pieces.filter(p=>p.a.part===part).map(p=>[1,p.x]),'=',1);
  const charmVars=charms.map(c=>{
@@ -397,19 +402,33 @@ function buildModel(data,request,armors,charms,excluded=[]){
  return model;
 }
 function applySearchObjective(data,request,model){
- const defense=[],adds=[],costs=[],upper={};
+ const order=request.options.resultSort||'defense',resistanceObjective=isResistanceOrder(order),defense=[],adds=[],costs=[],resistance=[],records=[],upper={};
  for(const p of model.pieces){
-  if(p.a.ownedMetrics){const m=p.a.ownedMetrics;defense.push([p.a.defense,p.x]);adds.push([m.skillAdds,p.x]);costs.push([m.skillAddCost,p.x]);upper[p.a.part]=Math.max(upper[p.a.part]||0,p.a.defense);continue;}
-  if(p.fixed){const v=evaluateArmor(data,request,{id:p.a.id,atoms:p.fixed});defense.push([v.finalDefense,p.x]);adds.push([v.skillAdds,p.x]);costs.push([v.skillAddCost,p.x]);upper[p.a.part]=Math.max(upper[p.a.part]||0,v.finalDefense);continue;}
+  if(p.a.ownedMetrics){const m=p.a.ownedMetrics;defense.push([p.a.defense,p.x]);adds.push([m.skillAdds,p.x]);costs.push([m.skillAddCost,p.x]);resistance.push([resistanceScore(p.a),p.x]);records.push([m.records||0,p.x]);upper[p.a.part]=Math.max(upper[p.a.part]||0,p.a.defense);continue;}
+  if(p.fixed){const v=evaluateArmor(data,request,{id:p.a.id,atoms:p.fixed});defense.push([v.finalDefense,p.x]);adds.push([v.skillAdds,p.x]);costs.push([v.skillAddCost,p.x]);resistance.push([resistanceScore({resistances:v.finalResistances}),p.x]);records.push([v.records,p.x]);upper[p.a.part]=Math.max(upper[p.a.part]||0,v.finalDefense);continue;}
   defense.push([p.a.defense,p.x]);
   for(const n of p.numeric)if(n.attribute==='defense')defense.push([n.value,n.n]);
+  resistance.push([resistanceScore(p.a),p.x],...p.numeric.filter(n=>RESISTANCE_KEYS.includes(n.attribute)).map(n=>[n.value,n.n]));
+  records.push(...p.edits.map(e=>[1,e.n]),...p.numeric.map(n=>[1,n.n]),...p.choices.map(c=>[c.atoms.length,c.n]));
   for(const e of p.edits)if(e.sign>0){adds.push([1,e.n]);costs.push([data.skills.find(s=>s.id===e.skill).cost,e.n]);}
   upper[p.a.part]=Math.max(upper[p.a.part]||0,p.a.defense+7*Math.max(0,...p.numeric.filter(n=>n.attribute==='defense').map(n=>n.value)));
  }
  // One unit of the primary integer metric dominates the entire defense range.
- const scale=sum(Object.values(upper))+1,order=request.options.resultSort||'defense';
+ const scale=sum(Object.values(upper))+(resistanceObjective?2:1);
  let primary=order==='skillsAsc'||order==='skillsDesc'?adds:costs;
- const sign=order==='skillsDesc'||order==='skillCostDesc'||order==='unusedSlotsDesc'?-1:1;
+ const sign=order==='skillsDesc'||order==='skillCostDesc'||order==='unusedSlotsDesc'||order==='resistanceSumDesc'?-1:1;
+ if(resistanceObjective){
+  primary=resistance;const groups=new Map();model.seriesResistanceSelectors=[];
+  for(const p of model.pieces)if(Number.isInteger(p.a.seriesId)&&p.a.seriesId>=0){if(!groups.has(p.a.seriesId))groups.set(p.a.seriesId,[]);groups.get(p.a.seriesId).push(p);}
+  for(const [seriesId,pieces]of groups){const maximum=new Set(pieces.map(p=>p.a.part)).size,count=pieces.map(p=>[1,p.x]);
+   for(let threshold=3;threshold<=maximum;threshold++){const n=model.lp.variable('series_resistance');
+    // iff count >= threshold: both directions are needed when minimizing too.
+    model.lp.constraint([...count,[-threshold,n]],'>=',0);
+    model.lp.constraint([...count,[-(maximum-threshold+1),n]],'<=',threshold-1);
+    primary.push([5,n]);model.seriesResistanceSelectors.push({seriesId,threshold,n});
+   }
+  }
+ }
  if(order==='unusedSlotsDesc'){
   // Count occupied whole holes, not the requested level of the jewel in them.
   // Four integer occupancy counts suffice: exact supply at each level, total
@@ -429,14 +448,17 @@ function applySearchObjective(data,request,model){
   // Weapon supply is constant for this search and can be omitted from the objective.
   primary=[...supply.flatMap((terms,i)=>terms.map(([v,n])=>[(i+1)*v,n])),...model.slotUsage.map(v=>[-v.level,v.n])];
  }
- const tie=model.lp.objective.map(([v,n])=>[v*0.0001,n]);
+ // For the new objective use exact record count as the tertiary metric.
+ // Each set has <=35 records; their entire tie range is smaller than 1 DEF.
+ const recordBound=sum(PARTS.map(part=>Math.max(7,...model.pieces.filter(p=>p.a.part===part).map(p=>p.a.ownedMetrics?.records||0))));
+ const tie=resistanceObjective?records.map(([v,n])=>[v/(recordBound+1),n]):model.lp.objective.map(([v,n])=>[v*0.0001,n]);
  model.lp.objective=[...defense.map(([v,n])=>[-v,n]),...tie];
  if(order!=='defense')model.lp.objective.push(...primary.map(([v,n])=>[sign*scale*v,n]));
  // LP readers need one combined coefficient for variables shared by objectives.
  const combined=new Map();for(const [v,n] of model.lp.objective)combined.set(n,(combined.get(n)||0)+v);
  model.lp.objective=[...combined].map(([n,v])=>[v,n]);
 }
-function equipmentStats(data,result){
+function equipmentStats(data,result,request){
  const resistances={fire:0,water:0,thunder:0,ice:0,dragon:0},series=new Map();
  let maxDefense=HUNTER_DEFENSE+(data.weapons.find(w=>w.id===result.weaponId)?.defense||0),complete=true;
  for(const p of result.pieces){
@@ -447,7 +469,7 @@ function equipmentStats(data,result){
  }
  const seriesResistanceBonus=Math.max(0,Math.min(3,Math.max(0,...series.values())-2));
  for(const key of Object.keys(resistances))resistances[key]+=seriesResistanceBonus;
- return {maxDefense:complete?maxDefense:null,resistances,seriesResistanceBonus};
+ return {maxDefense:complete?maxDefense:null,resistances,seriesResistanceBonus,resistanceTotal:resistanceScore({resistances}),...(request?.weaponConfig?{weaponStats:W.effective(data,request)}:{})};
 }
 function resultIdentity(r){if(r.owned)return JSON.stringify([r.owned.inventoryId,r.owned.weapon,r.owned.armors,r.owned.charm]);return r.armors.map(a=>a.id).sort().join('|')+'::'+charmSignature(r.charm);}
 // Allocate whole resistance records across the entire set. The MILP keeps one
@@ -568,7 +590,7 @@ function modelSeed(data,model,result){
   for(const e of p.numeric){const target=data.atoms.find(a=>a.pool===piece.pool&&a.id===e.atom);const count=sum(piece.atoms.filter(a=>{
    if(a.value!==e.value||!!a.fallback!==!!e.fallback)return false;
    const raw=data.atoms.find(t=>t.pool===piece.pool&&t.id===a.atomId);
-   if(target?.category===14&&target.cost<0)return raw?.category===14&&raw.cost===target.cost;
+   if(target?.category===14&&(target.cost<0||p.resistanceAggregate))return raw?.category===14&&raw.cost===target.cost;
    return a.atomId===e.atom&&(a.valueIndex??0)===(e.valueIndex??0);
   }).map(a=>a.count));set(e.n,count);}
   if(p.fallbackSelectors){const f=piece.fallback;if(!f)return null;const state=p.fallbackSelectors.find(s=>s.kind===f.termination&&f.before>=s.lower&&f.before<=s.upper&&(!f.effect?!s.effect:s.effect?.atomId===f.effect.atomId&&s.effect?.valueIndex===f.effect.valueIndex));if(!state)return null;set(state.n,1);if(state.kind==='failed')for(const w of p.failureWitnesses||[])set(w.n,w.test(piece)?1:0);}
@@ -576,6 +598,7 @@ function modelSeed(data,model,result){
  }
  const charm=model.charms.find(c=>charmSignature(c.c)===charmSignature(result.charm));if(!charm)return null;set(charm.n,1);
  for(const d of model.decos)set(d.n,result.decorations.find(v=>v.id===d.d.id)?.count||0);
+ if(model.seriesResistanceSelectors){const selected=new Set(result.armors.map(p=>p.id)),counts=new Map();for(const p of model.pieces)if(selected.has(p.a.id))counts.set(p.a.seriesId,(counts.get(p.a.seriesId)||0)+1);for(const selector of model.seriesResistanceSelectors)set(selector.n,(counts.get(selector.seriesId)||0)>=selector.threshold?1:0);}
  if(model.slotUsage){
   if(!Array.isArray(result.placement))return null;
   for(const {level,n} of model.slotUsage)set(n,result.placement.filter(p=>p.decorationId&&p.level===level).length);
@@ -672,7 +695,7 @@ function evaluateArmor(data,request,piece){
    }else throw new Error('当前结果含未支持的词条类别');
   }
   if(records>7||cost>a.budget||def<0)throw new Error('炼化条数、cost或防御下界非法');
-  if([...resistanceGroups.values()].some(v=>v===0))throw new Error('同类别同属性的耐性记录合计为0，须移除抵消记录并重新计算');
+  if([...resistanceGroups.values()].some(v=>v===0)){const error=new Error('同类别同属性的耐性记录合计为0，须移除抵消记录并重新计算');error.code='RESISTANCE_CANCELLED';error.armorId=a.id;throw error;}
   if(defenseRecords&&def===a.defense){const error=new Error(PART_NAMES[a.part]+'防御炼化词条之和为0，正负防御不能完全抵消');error.code='DEFENSE_CANCELLED';error.armorId=a.id;throw error;}
   if(a.skills.length+added.size>5)throw new Error('原生技能种类＋新增技能种类超过5');
   for(const [id,lv] of Object.entries(removed))if(lv>(nativeMap(a)[id]||0))throw new Error('删除超过原生技能等级');
@@ -690,7 +713,7 @@ function evaluateArmor(data,request,piece){
 function compareResults(a,b,order='defense'){
  const skillAdds=r=>r.skillAdds??sum(r.pieces.map(p=>p.skillAdds||0));
  const skillCost=r=>r.skillAddCost??sum((r.pieces||[]).map(p=>p.skillAddCost||0));
- let score=order==='unusedSlotsDesc'?unusedSlotScore(b)-unusedSlotScore(a):order==='skillCostAsc'?skillCost(a)-skillCost(b):order==='skillCostDesc'?skillCost(b)-skillCost(a):order==='skillsAsc'?skillAdds(a)-skillAdds(b):order==='skillsDesc'?skillAdds(b)-skillAdds(a):b.defense-a.defense;
+ let score=order==='resistanceSumDesc'?resistanceScore(b)-resistanceScore(a):order==='resistanceSumAsc'?resistanceScore(a)-resistanceScore(b):order==='unusedSlotsDesc'?unusedSlotScore(b)-unusedSlotScore(a):order==='skillCostAsc'?skillCost(a)-skillCost(b):order==='skillCostDesc'?skillCost(b)-skillCost(a):order==='skillsAsc'?skillAdds(a)-skillAdds(b):order==='skillsDesc'?skillAdds(b)-skillAdds(a):b.defense-a.defense;
  return score||b.defense-a.defense||a.records-b.records||a.armors.map(x=>x.id).join('|').localeCompare(b.armors.map(x=>x.id).join('|'));
 }
 function unusedSlotScore(result){return sum(result.unusedSlots||[]);}
@@ -714,7 +737,7 @@ function validateResult(data,request,result){
  const ds=result.decorations.map(x=>{const d=data.decorations.find(d=>d.id===x.id);if(!d||!Number.isInteger(x.count)||x.count<=0)throw new Error('珠子不存在或数量非法');for(const s of d.skills)add(s.skill_id,s.level*x.count);return {d,count:x.count};});
  const placement=packDecorations(containers,ds);
  for(const r of request.skills)if((totals[r.id]||0)<r.level)throw new Error('目标技能未满足：'+skillIndex.get(r.id).name);
- return {...result,...equipmentStats(data,{weaponId:result.weaponId,pieces}),pieces,totals,placement,defense,verified:true,skillAddCost:sum(pieces.map(p=>p.skillAddCost)),skillAdds:sum(pieces.map(p=>p.skillAdds)),slotAdds:sum(pieces.map(p=>p.slotAdds)),additions:sum(pieces.map(p=>p.additions)),records:sum(pieces.map(p=>p.records)),decoCount:sum(ds.map(x=>x.count)),unusedSlots:placement.filter(p=>!p.decorationId).map(p=>p.level),stormsoulConservative:(totals[110]||0)>=4};
+ return {...result,...equipmentStats(data,{weaponId:result.weaponId,pieces},request),pieces,totals,placement,defense,verified:true,skillAddCost:sum(pieces.map(p=>p.skillAddCost)),skillAdds:sum(pieces.map(p=>p.skillAdds)),slotAdds:sum(pieces.map(p=>p.slotAdds)),additions:sum(pieces.map(p=>p.additions)),records:sum(pieces.map(p=>p.records)),decoCount:sum(ds.map(x=>x.count)),unusedSlots:placement.filter(p=>!p.decorationId).map(p=>p.level),stormsoulConservative:(totals[110]||0)>=4};
 }
 function addExclusion(model,excluded){
  const ids=Array.isArray(excluded)?excluded:excluded.armors;
@@ -765,6 +788,7 @@ function validateRestrictions(data,request){
 }
 function validateRequest(data,request){
  if(!data.weapons.some(w=>w.id===request.weaponId))throw new Error('请先选择武器');
+ if(request.weaponConfig){const c=W.normalize(data,request.weaponId,request.weaponConfig);if(c.augment.mode!=='template'&&request.rampageDecorationId){const d=data.rampageDecorations?.find(d=>d.gameId===request.rampageDecorationId);if(d&&d.slot>W.effective(data,request).rampageSlot)throw new Error('当前武器百龙孔放不下'+d.name);}}
  validateRestrictions(data,request);
  if(!Array.isArray(request.skills)||!request.skills.length)throw new Error('请至少选择一个目标技能');
  if(new Set(request.skills.map(s=>s.id)).size!==request.skills.length)throw new Error('目标技能重复');
@@ -774,7 +798,7 @@ async function search(data,request,highs,progress=()=>{},execution={}){
  validateRequest(data,request);const started=Date.now(),budget=Math.max(1,Math.min(180,request.options?.seconds||45))*1000,deadline=started+budget;
  const timed=request.options?.searchMode==='time',limit=request.options?.limit||3,alternate=execution.profile==='alternate';
  const weights=skillWeights(data,request.skills),eligible=data.armors.filter(a=>!(request.options?.sex==='MaleOnly'&&a.sex==='FemaleOnly')&&!(request.options?.sex==='FemaleOnly'&&a.sex==='MaleOnly')&&!(request.options?.rank==='Master'&&a.rank!=='Master')&&(!request.options?.fixedArmors?.[a.part]||request.options.fixedArmors[a.part].id===a.id)&&(!request.options?.locked?.[a.part]||request.options.locked[a.part]===a.id));
- const score=v=>v.score.total+(alternate?(request.options?.resultSort==='defense'?v.a.defense/20:v.score.native*0.3)+v.score.refundable*0.1:0);
+ const score=v=>v.score.total+(isResistanceOrder(request.options?.resultSort)?(request.options.resultSort==='resistanceSumDesc'?1:-1)*resistanceScore(v.a)/5:0)+(alternate?(request.options?.resultSort==='defense'?v.a.defense/20:v.score.native*0.3)+v.score.refundable*0.1:0);
  const groups=PARTS.map(p=>eligible.filter(a=>a.part===p).map(a=>({a,score:equivalentScore(a,request.skills,data,weights)})).sort((a,b)=>score(b)-score(a)||a.a.id.localeCompare(b.a.id)));
  if(groups.some(g=>!g.length))throw new Error('某个部位没有符合条件的防具');
  progress({phase:'charms',message:'整理合法护石与孔位组合…'});
@@ -830,7 +854,7 @@ async function search(data,request,highs,progress=()=>{},execution={}){
     const exclusion=timed&&allFixed?{armors:verified.armors.map(a=>a.id),charm:charmSignature(verified.charm)}:verified.armors.map(a=>a.id);
     excluded.push(exclusion);addExclusion(model,exclusion);if(timed&&!full)break;
    }catch(e){
-    attempt.validation=e.message;if(e.code==='POST_FALLBACK_INVALID'&&excludeFreePattern(model,e.armorId,raw))continue;if(e.code==='DEFENSE_CANCELLED'&&e.defenseFailure==='order'&&excludeFreePattern(model,e.armorId,raw,true))continue;if(e.code==='DEFENSE_CANCELLED'&&e.defenseFailure!=='order'&&excludeDefenseCancellation(model,e.armorId,e.defensePhase==='before-fallback'))continue;
+    attempt.validation=e.message;if(e.code==='POST_FALLBACK_INVALID'&&excludeFreePattern(model,e.armorId,raw))continue;if(e.code==='RESISTANCE_CANCELLED'&&excludeFreePattern(model,e.armorId,raw,true))continue;if(e.code==='DEFENSE_CANCELLED'&&e.defenseFailure==='order'&&excludeFreePattern(model,e.armorId,raw,true))continue;if(e.code==='DEFENSE_CANCELLED'&&e.defenseFailure!=='order'&&excludeDefenseCancellation(model,e.armorId,e.defensePhase==='before-fallback'))continue;
     if(raw.Status==='Infeasible'&&full){exhaustive=results.length===0;domainExhausted=true;}break;
    }
   }}finally{solver?.dispose();}
@@ -841,6 +865,6 @@ async function search(data,request,highs,progress=()=>{},execution={}){
   note:'双Worker互补候选搜索；限时模式持续优化所选指标，超时不排除未证明最优的组合。所有结果独立校验。时限内不保证全局最优。风雷合一额外加成未计入。'};
 }
 
-const api={persistentSolver,excludeDefenseCancellation,HUNTER_DEFENSE,equipmentStats,balanceResistances,modelSeed,fallbackSummary,orderedAtoms,fallbackEffects,finishFreeArmor,excludeFreePattern,completeCountDefense,canFailOrdinaryDraw,isDedicatedFallback,isOrdinaryAtom,validateArmorSelection,PARTS,PART_NAMES,METHOD_NAMES,upgradeSlots,caps,ordinarySlotShapes,generateCharms,equivalentScore,buildModel,reconstruct,validateResult,validateCharm,validateRequest,packDecorations,fallbackEffect,splitFallback,applySearchObjective,resultIdentity,validateRestrictions,evaluateArmor,atomSignature,charmSignature,compareResults,unusedSlotScore,search};
+const api={resistanceScore,isResistanceOrder,persistentSolver,excludeDefenseCancellation,HUNTER_DEFENSE,equipmentStats,balanceResistances,modelSeed,fallbackSummary,orderedAtoms,fallbackEffects,finishFreeArmor,excludeFreePattern,completeCountDefense,canFailOrdinaryDraw,isDedicatedFallback,isOrdinaryAtom,validateArmorSelection,PARTS,PART_NAMES,METHOD_NAMES,upgradeSlots,caps,ordinarySlotShapes,generateCharms,equivalentScore,buildModel,reconstruct,validateResult,validateCharm,validateRequest,packDecorations,fallbackEffect,splitFallback,applySearchObjective,resultIdentity,validateRestrictions,evaluateArmor,atomSignature,charmSignature,compareResults,unusedSlotScore,search};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;root.ForgeEngine=api;
 })(globalThis);

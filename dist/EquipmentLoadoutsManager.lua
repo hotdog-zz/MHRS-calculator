@@ -306,7 +306,14 @@ local function loadEquipmentInventoryData(inv, data, skipCustomBuildup)
     tableToArray(data.TalismanSkillLvList, inv:get_field("_TalismanSkillLvList"))
     tableToArray(data.DecoIdList, inv:get_field("_DecoIdList"))
     if not skipCustomBuildup then
-        tableToArray(data.CustomOpenIdArray, inv:get_field("_CustomOpenIdArray"))
+        -- Exact replacement matters when reusing a weapon with more unlocks.
+        -- Clear the unused tail as well, including an explicitly empty list.
+        local opened = inv:get_field("_CustomOpenIdArray")
+        if opened and data.CustomOpenIdArray then
+            for i = 0, opened:call("get_Length") - 1 do
+                opened:call("Set", i, data.CustomOpenIdArray[i+1] or 0)
+            end
+        end
         inv:set_field("_CustomBuildupType", data.CustomBuildupType or 0)
         inv:set_field("_CustomEnable", data.CustomEnable or false)
         inv:set_field("_CustomCount", data.CustomCount or 0)
@@ -884,6 +891,25 @@ local function copyNumbers(values, length, label)
     return out
 end
 
+-- BEGIN SWITCH_SKILL_GROUPS
+local SWITCH_SKILL_GROUPS = {["GreatSword"]={{1,2},{5,6},{85,86},{3,4,87},{88,89}},["LongSword"]={{7,8},{11,12},{90,91},{9,10,92},{93,94}},["ShortSword"]={{15,16},{13,14},{95,96},{17,18,97},{98,99}},["DualBlades"]={{19,20},{21,22},{100,101},{23,24,102},{103,104}},["Hammer"]={{25,26},{29,30},{105,106},{27,28,107},{108,109}},["Horn"]={{31,32},{33,34},{110,111},{35,36,112},{113,114}},["Lance"]={{41,42},{39,40},{115,116},{37,38,117},{118,119}},["GunLance"]={{43,44},{47,48},{120,121},{45,46,122},{123,124}},["SlashAxe"]={{49,50},{51,52},{125,126},{53,54,129},{127,128}},["ChargeAxe"]={{57,58},{55,56},{130,131},{59,60,132},{133,134}},["InsectGlaive"]={{61,62},{63,64},{135,136},{65,66,137},{138,139}},["LightBowgun"]={{69,70},{67,68},{140,141},{71,72,142},{143,144}},["HeavyBowgun"]={{73,74},{77,78},{145,146},{75,76,147},{148,149}},["Bow"]={{81,82},{79,80},{150,151},{83,84,152},{153,154}}}
+-- END SWITCH_SKILL_GROUPS
+
+local function validateSwitchSkills(plan, weaponType)
+    if plan.switchSkillsVersion == nil then return end -- Preserve legacy templates.
+    if plan.switchSkillsVersion ~= 1 then error("替换技配置版本不受支持") end
+    local groups = SWITCH_SKILL_GROUPS[weaponType]
+    if not groups or type(plan.mySetInfo) ~= "table" then error("当前武器替换技配置无效") end
+    for _, field in ipairs({"ActionIdListMR_Red", "ActionIdListMR_Blue"}) do
+        local values = copyNumbers(plan.mySetInfo[field], 5, "朱／苍之书")
+        for index, id in ipairs(values) do
+            local allowed = false
+            for _, candidate in ipairs(groups[index]) do if candidate == id then allowed = true; break end end
+            if not allowed then error("替换技不适用于当前武器的第" .. index .. "项") end
+        end
+    end
+end
+
 local function applyOwnedPlan(loaded, slot)
     if loaded.application ~= OWNED_FORMAT or loaded.version ~= 1 or loaded.inventoryList ~= nil or loaded.backupList ~= nil then error("已有装备方案格式不受支持，已拒绝普通导入路径") end
     if type(loaded.inventoryId) ~= "string" or not loaded.inventoryId:match("^SBFI1%-%w+%-%d+$") then error("库存编号无效") end
@@ -915,10 +941,21 @@ local function applyOwnedPlan(loaded, slot)
     end
     local weaponType = getWeaponTypeFromIdVal(items[1].IdVal)
     if weaponType == "Unknown" or type(loaded.weaponInfo) ~= "table" or loaded.weaponInfo.type ~= weaponType or loaded.weaponInfo.idVal ~= items[1].IdVal then error("武器与模板类型不一致") end
+    validateSwitchSkills(loaded, weaponType)
+    local settings = loaded.weaponSettings or {}
+    if type(settings) ~= "table" then error("已有武器配件设置无效") end
+    for key, _ in pairs(settings) do if key ~= "chooseInsect" and key ~= "bowgunCustomizeType" then error("不支持的已有武器配件字段") end end
+    if settings.chooseInsect ~= nil and (type(settings.chooseInsect) ~= "boolean" or weaponType ~= "InsectGlaive") then error("库存猎虫选择不适用于该武器") end
+    local bowgunCustomize = items[1].BowgunCustomizeType or 0
+    if settings.bowgunCustomizeType ~= nil then
+        local v = requireInteger(settings.bowgunCustomizeType, "弩炮零件", 0, 4)
+        if not ((weaponType == "LightBowgun" and (v == 0 or v == 1 or v == 2)) or (weaponType == "HeavyBowgun" and (v == 0 or v == 3 or v == 4))) then error("弩炮零件与武器类型不匹配") end
+        bowgunCustomize = v
+    end
     local insectObject, insectItem = nil, nil
     if weaponType == "InsectGlaive" then
         insectObject, insectItem = resolveOwnedReference(box, loaded.insect)
-        if loaded.insect.box ~= "equipment" or insectItem.IdVal < 149946368 or insectItem.IdVal >= 150012000 or items[1].PairInsectInventoryIndex ~= insectItem.InventoryIndex then error("猎虫关联已变化，请先在游戏中配对并重新导出库存") end
+        if loaded.insect.box ~= "equipment" or insectItem.IdVal < 149946368 or insectItem.IdVal >= 150012000 or (not settings.chooseInsect and items[1].PairInsectInventoryIndex ~= insectItem.InventoryIndex) then error("猎虫关联已变化，请先在游戏中配对并重新导出库存") end
     elseif loaded.insect ~= nil then error("非操虫棍方案不应包含猎虫引用") end
     local required, plans = {}, {}
     for i = 1, 8 do
@@ -964,7 +1001,7 @@ local function applyOwnedPlan(loaded, slot)
             backup:set_field("InsectIdVal", i == 1 and insectItem and insectItem.IdVal or -1)
             backup:set_field("InsectInventoryIndex", i == 1 and insectItem and insectItem.InventoryIndex or -1)
             backup:set_field("<InsectInventory>k__BackingField", i == 1 and insectObject or nil)
-            backup:set_field("BowgunCustomizeType", i == 1 and (item.BowgunCustomizeType or 0) or 0)
+            backup:set_field("BowgunCustomizeType", i == 1 and bowgunCustomize or 0)
             backup:set_field("HyakuryuDecoId", i == 1 and (item.HyakuryuDecoId or 0) or 0)
             tableToArray(plans[i], backup:get_field("DecoIdList"))
         end
@@ -1511,6 +1548,18 @@ local function loadSetFromFile(relativePath)
     local invList = firstMySet:get_field("<InventoryDataList>k__BackingField")
     if not invList then return false end
 
+    local switchesOk, switchesError = pcall(validateSwitchSkills, loadedData, getWeaponTypeFromIdVal(loadedData.inventoryList[1].IdVal))
+    if not switchesOk then notice = tostring(switchesError); return false end
+
+    local chosenInsect = type(loadedData.weaponCustomization) == "table" and loadedData.weaponCustomization.version == 1 and loadedData.weaponCustomization.chooseInsect == true
+    if chosenInsect then
+        local item = loadedData.inventoryList[1]
+        local insect = item and item.PairedInsectData
+        local known = false
+        for _, id in ipairs(INSECT_IDS) do if insect and insect.IdVal == id then known = true; break end end
+        if not item or getWeaponTypeFromIdVal(item.IdVal) ~= "InsectGlaive" or not insect or insect.IdType ~= 1 or not known then notice = "选择的猎虫与操虫棍不匹配，未执行写入"; return false end
+    end
+
     -- 如果不保留装备，则清除当前装备槽
     if not keepEquipment then
         if invList then
@@ -1620,7 +1669,7 @@ local function loadSetFromFile(relativePath)
             local weaponDataFromFile = loadedData.inventoryList[1]
             if weaponInv and weaponDataFromFile then
                 -- 如果是新创建的武器且启用了解锁选项，则强制开启所有预设词条
-                if weaponWasCreatedNew and unlockWeaponBuildup then
+                if weaponWasCreatedNew and unlockWeaponBuildup and not (type(loadedData.weaponCustomization) == "table" and loadedData.weaponCustomization.version == 1 and loadedData.weaponCustomization.explicitAugment == true) then
                     local wData = weaponInv:call("getWeaponBaseData") or weaponInv:call("getWeaponData")
                     if wData then
                         local rare = wData:get_field("_RareType")
@@ -1666,6 +1715,11 @@ local function loadSetFromFile(relativePath)
                                 insectIndex = idx
                                 break
                             end
+                        end
+                        if not foundInsectInv and chosenInsect then
+                            foundInsectInv = ensureEquipmentExists(equipBox, weaponDataFromFile.PairedInsectData, -1, true)
+                            if not foundInsectInv then error("装备箱没有位置创建所选猎虫") end
+                            insectIndex = foundInsectInv:get_field("<InventoryIndex>k__BackingField")
                         end
                         if foundInsectInv and backupDataList and backupDataList:call("get_Length") > 0 then
                             local backupData = backupDataList:call("Get", 0)

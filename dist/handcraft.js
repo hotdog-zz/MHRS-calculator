@@ -2,7 +2,7 @@
 (function(root){'use strict';
 const E=root.ForgeEngine||(typeof require==='function'?require('./engine.js'):null),I=root.ForgeInventory||(typeof require==='function'?require('./inventory.js'):null),M=root.ForgeMod||(typeof require==='function'?require('./mod.js'):null);
 const copy=x=>JSON.parse(JSON.stringify(x)),sum=xs=>xs.reduce((a,b)=>a+b,0),check=(v,m)=>{if(!v)throw Error(m);},skillVector=(levels,targets)=>targets.flatMap(s=>(levels[s.id]||0)>0?[{skill_id:s.id,level:levels[s.id]}]:[]);
-function config(raw={}){const seconds=Number(raw.seconds??60),limit=Number(raw.limit??5),skeletons=Number(raw.skeletons??30),modes=raw.modes||['normal','skills','slots'];check(Number.isFinite(seconds)&&seconds>=3&&seconds<=180,'指导时限需为3～180秒');check(Number.isInteger(limit)&&limit>=1&&limit<=50,'路线数量需为1～50');check(Number.isInteger(skeletons)&&skeletons>=2&&skeletons<=150,'候选骨架数量需为2～150');check(['all','inventory'].includes(raw.source||'all'),'待炼防具来源无效');check(modes.length&&modes.every(m=>['normal','skills','slots'].includes(m)),'请至少选择一种炼化方式');return {seconds,limit,skeletons,modes:[...new Set(modes)],source:raw.source||'all',decos:raw.decos==='all'?'all':'owned',graftInverseCorrection:raw.graftInverseCorrection===true,graftDeletionCorrection:raw.graftDeletionCorrection===true||raw.graftDeletionCorrection!==false&&raw.graftInverseCorrection==null,...(Object.hasOwn(raw,'graftCompleteOutcomeCorrection')?{graftCompleteOutcomeCorrection:raw.graftCompleteOutcomeCorrection===true}:{})};}
+function config(raw={}){const workers=Number(raw.workers??1),seconds=Number(raw.seconds??60),limit=Number(raw.limit??5),skeletons=Number(raw.skeletons??30),modes=raw.modes||['normal','skills','slots'];check(Number.isFinite(seconds)&&seconds>=3&&seconds<=180,'指导时限需为3～180秒');check(Number.isInteger(limit)&&limit>=1&&limit<=50,'路线数量需为1～50');check(Number.isInteger(skeletons)&&skeletons>=2&&skeletons<=150,'候选骨架数量需为2～150');check(['all','inventory'].includes(raw.source||'all'),'待炼防具来源无效');check(modes.length&&modes.every(m=>['normal','skills','slots'].includes(m)),'请至少选择一种炼化方式');check(workers===1||workers===2,'计算Worker数量需为1或2');return {workers,seconds,limit,skeletons,modes:[...new Set(modes)],source:raw.source||'all',decos:raw.decos==='all'?'all':'owned',graftInverseCorrection:raw.graftInverseCorrection===true,graftDeletionCorrection:raw.graftDeletionCorrection===true||raw.graftDeletionCorrection!==false&&raw.graftInverseCorrection==null,...(Object.hasOwn(raw,'graftCompleteOutcomeCorrection')?{graftCompleteOutcomeCorrection:raw.graftCompleteOutcomeCorrection===true}:{})};}
 // Positive subset recurrence avoids cancellation in inclusion/exclusion.
 function exclusiveMean(probabilities){
  if(!probabilities.length)return 0;check(probabilities.length<=5,'观星组最多五件装备');check(probabilities.every(p=>Number.isFinite(p)&&p>0&&p<=1),'观星概率无效');if(sum(probabilities)>1+1e-12)return Infinity;
@@ -133,6 +133,26 @@ function relaxedCapabilityGoals(base,levels,slots,request){
  return out;
 }
 
+function skeletonObjective(data,model){model.lp.objective=[];for(const p of model.pieces){model.lp.objective.push([p.a.guide.kind==='keep'?0:15,p.x]);for(const e of p.edits||[])model.lp.objective.push([e.sign>0?data.skills.find(s=>s.id===e.skill).cost+6:-1,e.n]);for(const c of p.choices||[])model.lp.objective.push([10*(c.points||c.atoms?.reduce((n,a)=>n+a.value,0)||0),c.n]);}}
+function skeletonGoals(data,ctx,sources,result){
+ const byId=new Map(sources.map(a=>[a.id,a])),goals=result.pieces.map(p=>({piece:p,source:byId.get(p.id),levels:Object.fromEntries(ctx.request.skills.map(s=>[s.id,p.levels[s.id]||0])),slots:result.placement.filter(v=>v.owner===p.id&&v.decorationId).map(v=>data.decorations.find(d=>d.id===v.decorationId).slot).sort((a,b)=>b-a),exampleAtoms:p.atoms}));
+ if(goals.some(g=>!g.source))throw Error('骨架来源与当前库存不匹配');const surplus=Object.fromEntries(ctx.request.skills.map(s=>[s.id,Math.max(0,(result.totals[s.id]||0)-s.level)]));
+ const changing=goals.filter(g=>g.source.guide.kind!=='keep').sort((a,b)=>b.piece.skillAddCost-a.piece.skillAddCost);
+ for(const g of changing)for(const s of ctx.request.skills){const drop=Math.min(g.levels[s.id],surplus[s.id]);g.levels[s.id]-=drop;surplus[s.id]-=drop;}
+ return {goals,changing};
+}
+async function skeletonRoute(data,ctx,cfg,result,bank,prefix='stream'){
+ const {goals}=skeletonGoals(data,ctx,[...ctx.kept,...ctx.fresh],result),priced=[],skills=new Map(data.skills.map(s=>[s.id,s]));
+ for(const [i,g]of goals.entries()){
+  const source=g.source,base=data.armors.find(a=>a.id===source.guide.baseId),levels={...g.levels};if(source.guide.kind==='keep'){priced.push(source);continue;}
+  if(ctx.request.options?.deleteSkills===false)for(const s of base.skills)if(Object.hasOwn(levels,s.skill_id))levels[s.skill_id]=Math.max(levels[s.skill_id],s.level);
+  if(source.guide.kind==='craft'&&ctx.request.skills.every(s=>(levels[s.id]||0)<=(base.skills.find(v=>v.skill_id===s.id)?.level||0))&&g.slots.every((v,j)=>(base.slots[j]||0)>=v)){priced.push({...base,id:'native:'+base.id,pool:0,budget:0,defense:0,guide:{...source.guide,expectedRolls:0}});continue;}
+  const opts=optionsFor(base,levels,g.slots,ctx.request),positive=opts.minimumChanges.filter(s=>s.min>0);if(positive.some(s=>s.min+(base.skills.find(v=>v.skill_id===s.id)?.level||0)>skills.get(s.id).max)||base.skills.length+positive.filter(s=>!base.skills.some(v=>v.skill_id===s.id)).length>5)return null;
+  const probabilities=(await Promise.all(cfg.modes.map(async mode=>({mode,...await bank.query(base,mode,opts)})))).filter(v=>v.p>0).sort((a,b)=>b.p-a.p);if(!probabilities.length)return null;const best=probabilities[0],goal={skills:skillVector(levels,ctx.request.skills),slots:opts.minSlots,maxPositiveRecords:opts.maxPositiveRecords,deleteSkills:ctx.request.options?.deleteSkills!==false,minimumChanges:opts.minimumChanges};
+  priced.push({...base,id:prefix+':'+i,skills:goal.skills,slots:goal.slots,pool:0,budget:0,defense:0,guide:{...source.guide,goal,mode:best.mode,probability:best,probabilities,expectedRolls:1/best.p,exampleAtoms:copy(g.exampleAtoms||[])}});
+ }
+ const d=patternData(data,ctx,priced),q=guaranteeQuery(ctx),verified=E.validateResult(d,q,{weaponId:q.weaponId,armors:priced.map(p=>({id:p.id,atoms:[]})),charm:result.charm,decorations:result.decorations});return route({result:verified,data:d,request:q,status:'Feasible'},ctx);
+}
 async function analyze(data,request,rawInventory,highs,bank,rawConfig={},progress=()=>{},execution={}){
  const cfg=config(rawConfig),ctx=prepare(data,request,rawInventory,cfg),started=Date.now(),deadline=started+cfg.seconds*1000,results=new Map(),patterns=[...ctx.kept],known=new Set(),errors=[];
  const left=()=>Math.max(0,(deadline-Date.now())/1000),publish=r=>{const key=r.equivalenceKey=routeEquivalenceKey(data,r),old=results.get(key);if(!old||preferRepresentative(r,old)<0){results.set(key,r);progress({phase:'guide-route',route:r});}},partComplete=ps=>E.PARTS.every(part=>ps.some(p=>p.part===part));
@@ -143,12 +163,14 @@ async function analyze(data,request,rawInventory,highs,bank,rawConfig={},progres
  if(cfg.source==='all')for(const a of ctx.fresh)patterns.push({...a,id:'native:'+a.guide.baseId,guide:{...a.guide,expectedRolls:0},pool:0,budget:0});
  const native=partComplete(patterns)?solvePatterns(data,ctx,patterns,highs,Math.min(5,left()*.12)):null;if(native){const r=route(native,ctx);publish(r);if(r.expectedRolls===0)return {results:[...results.values()].sort(compare),elapsedMs:Date.now()-started,directOwned:false,patterns:patterns.length,inventoryId:ctx.stock.id,errors};}
  const skeletons=[],generation=projected(data,ctx,[...ctx.kept,...ctx.fresh]);
+ execution.beginStreaming?.({ctx,cfg,started,deadline});
  if(left()>1){
-  const seconds=Math.max(1,Math.min(8,left()*.2)),q={...ctx.query,options:{...ctx.query.options,augment:request.options?.augment!==false,deleteSkills:request.options?.deleteSkills!==false,defenseFallback:true,seconds,limit:Math.min(8,cfg.skeletons),searchMode:'count'}};
+  const seconds=Math.max(1,Math.min(8,left()*.2)),q={...ctx.query,options:{...ctx.query.options,augment:request.options?.augment!==false,deleteSkills:request.options?.deleteSkills!==false,defenseFallback:true,seconds,limit:Math.min(12,cfg.skeletons),searchMode:'count'}};
   progress({phase:'guide-status',message:'搜索待炼化骨架…'});
-  await E.search(generation,q,highs,m=>{if(m.phase==='result'&&!skeletons.some(r=>E.resultIdentity(r)===E.resultIdentity(m.result)))skeletons.push(m.result);}, {charms:ctx.charms,profile:'alternate',seed:31,completeDefense:false,transformModel:model=>{model.lp.objective=[];for(const p of model.pieces){model.lp.objective.push([p.a.guide.kind==='keep'?0:15,p.x]);for(const e of p.edits||[])model.lp.objective.push([e.sign>0?data.skills.find(s=>s.id===e.skill).cost+6:-1,e.n]);for(const c of p.choices||[])model.lp.objective.push([10*(c.points||c.atoms?.reduce((n,a)=>n+a.value,0)||0),c.n]);}}});
+  await E.search(generation,q,highs,m=>{if(m.phase==='result'&&!skeletons.some(r=>E.resultIdentity(r)===E.resultIdentity(m.result))){skeletons.push(m.result);execution.onSkeleton?.(m.result);}}, {charms:ctx.charms,profile:'alternate',seed:31,completeDefense:false,transformModel:model=>skeletonObjective(data,model)});
  }
- let patternCount=0,skipped=0,refinements=0,masterBuilds=0,masterSolves=0,session=null,sessionSize=0,sessionCeiling=Infinity,bestIndividual=null;
+ progress({phase:'guide-skeletons-done',count:skeletons.length});
+ let patternCount=0,pricingMs=0,pricingCalls=0,skipped=0,refinements=0,masterBuilds=0,masterSolves=0,session=null,sessionSize=0,sessionCeiling=Infinity,bestIndividual=null;
  const priorityWeight=Math.max(0,Math.min(.25,execution.priorityWeight??.15)),targets=[],targetKeys=new Set(),relaxedTargets=new Set(),searchStats={priorityWeight,relaxQueries:0,skillSwaps:0,slotSwaps:0,enumeratedAnchors:0,rounds:0},skillMap=new Map(data.skills.map(s=>[s.id,s]));
  const remember=(source,levels,slots)=>{const k=JSON.stringify([source.id,levels,slots]);if(!targetKeys.has(k)){targetKeys.add(k);targets.push({key:k,source,levels:{...levels},slots:[...slots]});}};
  async function addPattern(source,minLevels,slots,exampleAtoms){
@@ -158,19 +180,13 @@ async function analyze(data,request,rawInventory,highs,bank,rawConfig={},progres
   const opts=optionsFor(base,minLevels,slots,ctx.request),key=goalIdentity(base,source.guide.kind,minLevels,slots,opts);if(known.has(key))return null;known.add(key);
   if(source.guide.kind==='craft'&&ctx.request.skills.every(s=>(minLevels[s.id]||0)<=(base.skills.find(v=>v.skill_id===s.id)?.level||0))&&slots.every((v,i)=>(base.slots[i]||0)>=v))return null;
   const positive=opts.minimumChanges.filter(s=>s.min>0);if(positive.some(s=>s.min+(base.skills.find(v=>v.skill_id===s.id)?.level||0)>skillMap.get(s.id).max)||base.skills.length+positive.filter(s=>!base.skills.some(v=>v.skill_id===s.id)).length>5)return null;
-  if(left()<.1)return null;const evaluated=await Promise.all(cfg.modes.map(async mode=>({mode,...await bank.query(base,mode,opts)}))),probabilities=evaluated.filter(p=>p.p>0);
+  if(left()<.1)return null;const priceStarted=performance.now();pricingCalls++;const evaluated=await Promise.all(cfg.modes.map(async mode=>({mode,...await bank.query(base,mode,opts)}))),probabilities=evaluated.filter(p=>p.p>0);pricingMs+=performance.now()-priceStarted;
   probabilities.sort((a,b)=>b.p-a.p);if(!probabilities.length){skipped++;return null;}const best=probabilities[0],goal={skills:skillVector(minLevels,ctx.request.skills),slots:opts.minSlots,maxPositiveRecords:opts.maxPositiveRecords,deleteSkills:ctx.request.options?.deleteSkills!==false,minimumChanges:opts.minimumChanges};
   const p={...base,id:'goal:'+patternCount++,skills:goal.skills,slots:goal.slots,defense:0,pool:0,budget:0,guide:{...source.guide,goal,mode:best.mode,probability:best,probabilities,expectedRolls:1/best.p,exampleAtoms:copy(exampleAtoms||[])}};patterns.push(p);return p;
  }
  for(let i=0;i<skeletons.length&&left()>.2;i++){
-  const r=skeletons[i],mins=new Map(),slots=new Map();for(const p of r.pieces){mins.set(p.id,Object.fromEntries(ctx.request.skills.map(s=>[s.id,p.levels[s.id]||0])));slots.set(p.id,r.placement.filter(v=>v.owner===p.id&&v.decorationId).map(v=>data.decorations.find(d=>d.id===v.decorationId).slot).sort((a,b)=>b-a));}
-  const remaining=Object.fromEntries(ctx.request.skills.map(s=>[s.id,Math.max(0,(r.totals[s.id]||0)-s.level)]));
-  const changing=r.pieces.filter(p=>generation.armors.find(a=>a.id===p.id).guide.kind!=='keep');
-  // Surplus is spent only once across pieces. Independent relaxation of every
-  // piece against the original surplus would invalidate the combined guarantee.
-  changing.sort((a,b)=>b.skillAddCost-a.skillAddCost);
-  for(const p of changing){const min=mins.get(p.id);for(const s of ctx.request.skills){const drop=Math.min(min[s.id],remaining[s.id]);min[s.id]-=drop;remaining[s.id]-=drop;}}
-  for(const p of changing){if(left()<.1)break;await addPattern(generation.armors.find(a=>a.id===p.id),mins.get(p.id),slots.get(p.id),p.atoms);}
+  const {changing}=skeletonGoals(data,ctx,generation.armors,skeletons[i]);
+  for(const g of changing){if(left()<.1)break;await addPattern(g.source,g.levels,g.slots,g.exampleAtoms);}
   progress({phase:'guide-status',message:'评估炼化目标 '+(i+1)+' / '+skeletons.length+' · '+patterns.length+'个候选能力'});
   if(!execution.equivalentOptimizer&&i===0&&partComplete(patterns)&&left()>.3){const solved=solvePatterns(data,ctx,patterns,highs,Math.min(1,left()*.1));if(solved){bestIndividual=solved;publish(route(solved,ctx));}}
   await new Promise(resolve=>setTimeout(resolve,0));
@@ -208,7 +224,7 @@ async function analyze(data,request,rawInventory,highs,bank,rawConfig={},progres
   }
   const queues=['transfer','armor','skill-swap','slot-swap'].map(kind=>moves.filter(m=>m.kind===kind).sort((a,b)=>b.priority-a.priority)),ordered=[];while(queues.some(q=>q.length))for(const q of queues)if(q.length)ordered.push(q.shift());return ordered;
  }
- if(execution.equivalentOptimizer)return await execution.equivalentOptimizer({data,ctx,request:ctx.request,rawInventory,highs,bank,cfg,patterns,targets,sourceById,skeletons,started,deadline,left,progress,addPattern,relaxTargets,neighborhoods,markTried:key=>triedMoves.add(key),getPricingStats:()=>({unobservedGoals:skipped,patterns:patterns.length})});
+ if(execution.equivalentOptimizer)return await execution.equivalentOptimizer({data,ctx,request:ctx.request,rawInventory,highs,bank,cfg,patterns,targets,sourceById,skeletons,started,deadline,left,progress,addPattern,relaxTargets,neighborhoods,markTried:key=>triedMoves.add(key),getPricingStats:()=>({unobservedGoals:skipped,patterns:patterns.length,pricingMs,pricingCalls})});
  try{
   if(execution.relaxation!==false)await relaxTargets(Math.max(40,cfg.skeletons),.65);
   if(left()>.15)master(Math.min(2,left()*.15));
@@ -255,5 +271,5 @@ async function analyze(data,request,rawInventory,highs,bank,rawConfig={},progres
  }finally{session?.dispose();}
  execution.capture?.({patterns,ctx,searchStats});return {searchStats,results:[...results.values()].sort(compare).slice(0,cfg.limit),elapsedMs:Date.now()-started,directOwned:false,patterns:patterns.length,skeletons:skeletons.length,refinements,masterBuilds,masterSolves,individualBestRolls:bestIndividual?.individualCost,unobservedGoals:skipped,inventoryId:ctx.stock.id,errors,scope:'individual expected rolls master with bounded capability neighborhoods; stargazing allocation only for final ranking'};
 }
-const api={capabilityPressure,relaxedCapabilityGoals,config,compare,prepare,solvePatterns,capabilitySession,capabilityCost,route,routeEquivalenceKey,displayEquivalenceKey,preferRepresentative,uniqueRoutes,optionsFor,exclusiveMean,optimizeModes,stargazingScore,equivalentScore,analyze};if(typeof module!=='undefined'&&module.exports)module.exports=api;root.ForgeHandcraft=api;
+const api={skeletonObjective,skeletonGoals,skeletonRoute,capabilityPressure,relaxedCapabilityGoals,config,compare,prepare,solvePatterns,capabilitySession,capabilityCost,route,routeEquivalenceKey,displayEquivalenceKey,preferRepresentative,uniqueRoutes,optionsFor,exclusiveMean,optimizeModes,stargazingScore,equivalentScore,analyze};if(typeof module!=='undefined'&&module.exports)module.exports=api;root.ForgeHandcraft=api;
 })(globalThis);

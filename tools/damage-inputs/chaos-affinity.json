@@ -1,0 +1,24 @@
+{
+  "source": {
+    "url": "https://mhrise.mhrice.info/mhrice.json",
+    "field": "weapon_chaos_critical.param",
+    "sha256": "3818fdef73f9d4d83c4f75a3c6286ccbdcf4555425c5c3547f4489cb887d466f"
+  },
+  "weapons": {
+    "GreatSword:462": -35,
+    "ShortSword:457": -30,
+    "Hammer:456": -30,
+    "Lance:461": -30,
+    "HeavyBowgun:458": -35,
+    "LightBowgun:461": -20,
+    "LongSword:471": -30,
+    "SlashAxe:462": -30,
+    "GunLance:478": -35,
+    "Bow:496": -25,
+    "DualBlades:477": -25,
+    "Horn:460": -30,
+    "InsectGlaive:455": -25,
+    "ChargeAxe:449": -30
+  },
+  "logic": "User-supplied game judgment: can-crit and P=0 guards; shared integer r in [0,99], fixed negative threshold first while not overcome, positive threshold N+max(P,0). Overcome removes negative threshold and adds its magnitude to weapon affinity. Normal Frenzy recovery +15; Bloodlust +20/+25/+25. Rotate-right uint32 attack record by (index & 31), then modulo 100."
+}

@@ -10,6 +10,9 @@
 | `dist/engine.js`、`dist/search-pool.js`、`dist/worker.js` | 配装建模、双 Worker 调度与求解 |
 | `dist/resource-templates.js`、`dist/extensions.js`、`dist/extension-ui.js`、`dist/extension-worker.js` | 技能扩展模板、搜索、显示与候选校验 |
 | `dist/augment-sim.js`、`dist/augment-ui.js`、`dist/augment-worker.js` | 炼化模拟 |
+| `dist/weapon-options.js`、`dist/weapon-options-ui.js` | 武器炼化校验、属性与配件选择 |
+| `tools/prepare-switch-skills.py`、`tools/switch-skill-groups.json` | 替换技名称、五槽分组及Lua校验表复现 |
+| `tools/prepare-weapon-options.py` | 从MHRice原始数据复现武器／猎虫数据 |
 | `dist/mod.js`、`dist/inventory.js`、`dist/share.js` | 游戏格式适配、库存与分享 |
 | `dist/EquipmentLoadoutsManager.lua` | 游戏配装管理与库存扩展 |
 | `dist/data.json`、`dist/vendor/` | 游戏数据与内置依赖 |

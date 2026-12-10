@@ -42,20 +42,24 @@ function pruneNative(data,request,patterns){
 }
 async function optimize(c,donorBank,options={}){
  const {data,ctx,request,highs,cfg,patterns,targets,sourceById,started,deadline,left,progress,addPattern,relaxTargets,neighborhoods,markTried}=c,stock=ctx.stock||I.parse(data,c.rawInventory),evaluator=createEvaluator(data,request,stock,donorBank,cfg,{deadlineMs:deadline,maxModeAssignments:options.maxModeAssignments||14}),results=new Map(),anchors=[],expanded=new Set(),donorPrices=new Map(),seenSolutions=new Set();
- const stats={objective:'equivalent-stargazing',proposals:0,feasibleProposals:0,equivalentAccepted:0,refinements:0,skillSwaps:0,slotSwaps:0,nativeDominated:0,unsafeIndividualPruning:false},modeProfiles=['individual','donor','shape'],columnsKey=g=>JSON.stringify([g.source.guide.baseId,request.skills.map(s=>g.levels[s.id]||0),g.slots.slice().sort((a,b)=>b-a)]);
+ const stats={timing:{donorPricingMs:0,masterMs:0,evaluationWaitMs:0},objective:'equivalent-stargazing',proposals:0,feasibleProposals:0,equivalentAccepted:0,refinements:0,skillSwaps:0,slotSwaps:0,nativeDominated:0,unsafeIndividualPruning:false},modeProfiles=['individual','donor','shape'],columnsKey=g=>JSON.stringify([g.source.guide.baseId,request.skills.map(s=>g.levels[s.id]||0),g.slots.slice().sort((a,b)=>b-a)]);
  const nativeIds=new Set(patterns.filter(p=>p.guide.kind==='craft'&&!(p.guide.expectedRolls>0)&&!p.guide.goal).map(p=>p.id)),nativeKeep=new Set(pruneNative(data,request,patterns).filter(p=>nativeIds.has(p.id)).map(p=>p.id));let pool=[],poolLength=-1,best=null,masterBuilds=0,masterSolves=0;
+ const M=root.ForgeHandcraftMaster||(typeof require==='function'?require('./handcraft-master.js'):null),master=M.create(data,ctx,highs);
  const status=message=>progress({phase:'guide-status',message});
- async function refresh(){if(poolLength===patterns.length)return;pool=patterns.filter(p=>!nativeIds.has(p.id)||nativeKeep.has(p.id));stats.nativeDominated=patterns.length-pool.length;poolLength=patterns.length;for(const p of pool)if(!donorPrices.has(p.id)&&left()>.5)donorPrices.set(p.id,await evaluator.price(p));}
+ const parallel=options.remoteEvaluator,dispatch=root.ForgeHandcraftPool||(typeof require==='function'?require('./handcraft-pool.js'):null);
+ parallel?.configure({request,config:cfg,deadlineMs:deadline});
+ const evaluationQueue=dispatch.queue({evaluate:(...args)=>evaluator.evaluate(...args),remoteEvaluate:parallel?((...args)=>parallel.evaluate(...args)):null,accept});
+ async function refresh(){if(poolLength===patterns.length)return;const pricingStarted=performance.now();pool=patterns.filter(p=>!nativeIds.has(p.id)||nativeKeep.has(p.id));stats.nativeDominated=patterns.length-pool.length;poolLength=patterns.length;for(const p of pool)if(!donorPrices.has(p.id)&&left()>.5)donorPrices.set(p.id,await evaluator.price(p));master.sync(pool,donorPrices);stats.timing.donorPricingMs+=performance.now()-pricingStarted;}
  function propose(pins=[],profile='donor',excluded=[],seed=null,seconds=.5){
-  if(left()<.15)return null;const pinned=new Map(pins.map(p=>[p.part,p.id])),active=pool.filter(p=>!pinned.has(p.part)||pinned.get(p.part)===p.id);if(E.PARTS.some(part=>!active.some(p=>p.part===part)))return null;
-  const d={...data,armors:active.map(p=>({...p,pool:0,budget:0,defense:0})),decorations:ctx.decorations},q={...ctx.query,options:{...ctx.query.options,augment:false,deleteSkills:false,defenseFallback:false,augmentLimits:{},fixedArmors:{}}},model=E.buildModel(d,q,d.armors,ctx.charms,excluded);
-  model.lp.objective=model.pieces.map(p=>{const g=p.a.guide;let cost=0;if(g.expectedRolls>0){if(profile==='individual')cost=H.capabilityCost(g);else if(profile==='donor')cost=donorPrices.get(p.a.id)??30;else {const base=data.armors.find(a=>a.id===g.baseId),levels=Object.fromEntries(p.a.skills.map(s=>[s.skill_id,s.level])),s=H.capabilityPressure(data,base,levels,p.a.slots,request);cost=2*s.positiveLevels+s.slotRecords+.1*s.pressure+.1*s.repeated;}}return [cost,p.x];});
-  const solver=E.persistentSolver(highs,model,d,seed);masterBuilds++;masterSolves++;stats.proposals++;
-  try{const raw=solver.solve({output_flag:false,time_limit:Math.max(.05,Math.min(seconds,left()-.05)),mip_rel_gap:.02,mip_abs_gap:0,mip_max_improving_sols:profile==='individual'?2147483647:1});if(raw.Status==='Infeasible')return null;const r=E.validateResult(d,q,E.reconstruct(model,raw,d,q));stats.feasibleProposals++;return {result:r,data:d,request:q,status:raw.Status,individualCost:sum(r.pieces.map(p=>H.capabilityCost(active.find(a=>a.id===p.id).guide)))};}catch(e){if(/求解尚未|缺少孔位|五个|目标技能/.test(e.message))return null;throw e;}finally{solver.dispose();}
+  if(left()<.15)return null;const masterStarted=performance.now();masterSolves++;stats.proposals++;
+  try{const solved=master.solve({pins,profile,excluded,seed,seconds:Math.max(.05,Math.min(seconds,left()-.05))});if(solved)stats.feasibleProposals++;return solved;}catch(e){if(/求解尚未|缺少孔位|五个|目标技能/.test(e.message))return null;throw e;}finally{masterBuilds=master.stats.builds;stats.timing.masterMs+=performance.now()-masterStarted;}
  }
  async function consider(solved,ms=1500){
   if(!solved||left()<.1)return null;const r=H.route(solved,ctx),identity=r.id+'|'+JSON.stringify(r.decorations);if(seenSolutions.has(identity))return null;seenSolutions.add(identity);
-  const evaluated=await evaluator.evaluate(r,Math.min(ms,Math.max(50,(left()-.05)*1000)),best?eq(best.route):Infinity);if(!Number.isFinite(eq(evaluated)))return null;
+  parallel?.syncCache(donorBank.takeCacheUpdates());const evaluationStarted=performance.now();await evaluationQueue.push(r,Math.min(ms,Math.max(50,(left()-.05)*1000)),best?eq(best.route):Infinity,{solved,identity});stats.timing.evaluationWaitMs+=performance.now()-evaluationStarted;
+ }
+ function accept(evaluated,{solved,identity}){
+  if(!Number.isFinite(eq(evaluated)))return null;
   evaluated.equivalenceKey=H.routeEquivalenceKey(data,evaluated);const displayKey=H.displayEquivalenceKey(data,evaluated),old=results.get(displayKey);if(!old||compare(evaluated,old)<0){results.set(displayKey,evaluated);progress({phase:'guide-route',route:evaluated});}
   const anchor={solved,route:evaluated,key:identity};anchors.push(anchor);if(!best||compare(evaluated,best.route)<0){best=anchor;stats.equivalentAccepted++;status('等价观星改善至 '+Math.round(eq(evaluated)).toLocaleString()+' 次');}return anchor;
  }
@@ -64,23 +68,34 @@ async function optimize(c,donorBank,options={}){
   if(exact)return exact;return patterns.find(p=>p.guide.baseId===base.id&&!(p.guide.expectedRolls>0)&&request.skills.every(s=>(p.skills.find(v=>v.skill_id===s.id)?.level||0)>=(levels[s.id]||0))&&slots.every((v,i)=>(p.slots[i]||0)>=v));
  }
  // Pool pricing is preparatory. Every accepted search step is judged by full equivalent cost.
+ try{
+ const streamed=parallel?await parallel.finishStreaming():[];for(const r of streamed){if(!Number.isFinite(eq(r)))continue;r.equivalenceKey=H.routeEquivalenceKey(data,r);const key=H.displayEquivalenceKey(data,r),old=results.get(key);if(!old||compare(r,old)<0)results.set(key,r);if(!best||compare(r,best.route)<0)best={route:r,solved:null,key:r.id};}
  status('准备等价组候选能力…');await relaxTargets(Math.max(40,cfg.skeletons),.7);await refresh();
+ for(const r of streamed){
+  const matched=r.pieces.map(p=>patterns.find(a=>a.guide.baseId===p.baseId&&a.guide.kind===p.source&&JSON.stringify(a.guide.ref)===JSON.stringify(p.ref)&&JSON.stringify(a.guide.goal?.minimumChanges)===JSON.stringify(p.goal?.minimumChanges)&&JSON.stringify(a.guide.goal?.slots)===JSON.stringify(p.goal?.slots)));
+  if(matched.some(p=>!p))continue;const d={...data,armors:patterns.slice(),decorations:ctx.decorations},q={...ctx.query,options:{...ctx.query.options,augment:false,deleteSkills:false,defenseFallback:false,augmentLimits:{},fixedArmors:{}}};
+  try{const result=E.validateResult(d,q,{weaponId:request.weaponId,armors:matched.map(p=>({id:p.id,atoms:[]})),charm:r.charm,decorations:r.decorations}),solved={result,data:d,request:q,status:'Feasible',individualCost:r.expectedRolls},anchor={solved,route:r,key:r.id};anchors.push(anchor);if(best?.route===r)best=anchor;}catch{}
+ }
+
  const initial=propose([],'individual',[],null,Math.min(2,left()*.07));await consider(initial,2000);
  if(request.options?.augment!==false){
   const chosen=new Map();for(const part of E.PARTS){const ranked=ctx.fresh.filter(a=>a.part===part&&a.pool>0).sort((a,b)=>E.equivalentScore(b,request.skills,data).total-E.equivalentScore(a,request.skills,data).total||a.id.localeCompare(b.id));for(const p of ranked.slice(0,Math.min(6,Math.max(2,Math.ceil(cfg.skeletons/10)))))chosen.set(p.id,p);for(const s of request.skills)if(!data.decorations.some(d=>d.skills.some(v=>v.skill_id===s.id)))for(const p of ranked.filter(p=>p.skills.some(v=>v.skill_id===s.id)).slice(0,2))chosen.set(p.id,p);}
-  for(const source of chosen.values()){if(left()<cfg.seconds*.45)break;const levels=Object.fromEntries(request.skills.map(s=>[s.id,Math.min(s.level,source.skills.find(v=>v.skill_id===s.id)?.level||0)])),upgrades=[null,...request.skills.filter(s=>(levels[s.id]||0)<s.level&&data.skills.find(v=>v.id===s.id).cost!=null)];for(const skill of upgrades)for(const points of [0,1,2,3]){if(left()<cfg.seconds*.4)break;await addPattern(source,skill?{...levels,[skill.id]:(levels[skill.id]||0)+1}:levels,E.upgradeSlots(source.slots,points).filter(Boolean));}}
+  for(const source of chosen.values()){if(left()<cfg.seconds*.45)break;const levels=Object.fromEntries(request.skills.map(s=>[s.id,Math.min(s.level,source.skills.find(v=>v.skill_id===s.id)?.level||0)])),upgrades=[null,...request.skills.filter(s=>(levels[s.id]||0)<s.level&&data.skills.find(v=>v.id===s.id).cost!=null)];for(const skill of upgrades)for(const points of [0,1,2,3]){if(left()<cfg.seconds*.4)break;await addPattern(source,skill?{...levels,[skill.id]:(levels[skill.id]||0)+1}:levels,E.upgradeSlots(source.slots,points).filter(Boolean));}await new Promise(resolve=>setTimeout(resolve,0));}
   await relaxTargets(Math.max(40,cfg.skeletons),.35);await refresh();
  }
- const excluded=[];for(let i=0;i<6&&left()>Math.max(4,cfg.seconds*.25);i++){const solved=propose([],modeProfiles[i%3],excluded,best?.solved.result,.8);if(!solved)continue;excluded.push(solved.result.armors.map(a=>a.id));await consider(solved,1600);}
+ const excluded=[];for(let i=0;i<6&&left()>Math.max(4,cfg.seconds*.25);i++){const solved=propose([],modeProfiles[i%3],excluded,best?.solved?.result,.8);if(!solved)continue;excluded.push(solved.result.armors.map(a=>a.id));await consider(solved,1600);}
  for(let round=0;round<Math.max(8,cfg.skeletons)&&left()>1.2;round++){
   let anchor=anchors.filter(a=>!expanded.has(a.key)).sort((a,b)=>compare(a.route,b.route))[0];
-  if(!anchor){const solved=propose([],modeProfiles[round%3],excluded,null,.6);if(solved){excluded.push(solved.result.armors.map(a=>a.id));await consider(solved,1400);}anchor=anchors.filter(a=>!expanded.has(a.key)).sort((a,b)=>compare(a.route,b.route))[0];if(!anchor)break;}
+  if(!anchor){const solved=propose([],modeProfiles[round%3],excluded,null,.6);if(solved){excluded.push(solved.result.armors.map(a=>a.id));await consider(solved,1400);}await evaluationQueue.flush();anchor=anchors.filter(a=>!expanded.has(a.key)).sort((a,b)=>compare(a.route,b.route))[0];if(!anchor)break;}
   const moves=neighborhoods(anchor.solved),batch=Math.min(16,Math.max(8,cfg.skeletons/10));if(moves.length<=batch)expanded.add(anchor.key);
   for(const move of moves.slice(0,batch)){if(left()<1)break;markTried(move.key);stats.refinements++;if(move.kind==='skill-swap')stats.skillSwaps++;if(move.kind==='slot-swap')stats.slotSwaps++;const pins=[];for(const g of move.goals){const p=await findGoal(g);if(p)pins.push(p);}if(pins.length!==move.goals.length)continue;await refresh();const solved=propose(pins,round%3===0?'shape':'donor',[],anchor.solved.result,.45);await consider(solved,1200);}
-  if(round%2===1&&left()>4){await relaxTargets(12,.08);await refresh();const solved=propose([],'individual',[],best?.solved.result,.7);await consider(solved,1600);}
-  status('按等价组优化 · '+stats.refinements+'组调整 · 已评估'+evaluator.stats.routes+'条完整路线');await new Promise(resolve=>setTimeout(resolve,0));
+  if(round%2===1&&left()>4){await relaxTargets(12,.08);await refresh();const solved=propose([],'individual',[],best?.solved?.result,.7);await consider(solved,1600);}
+  status('按等价组优化 · '+stats.refinements+'组调整 · 已评估'+(evaluator.stats.routes+(parallel?.state.stats.routes||0))+'条完整路线');await new Promise(resolve=>setTimeout(resolve,0));
  }
- const out=[...results.values()].sort(compare).slice(0,cfg.limit);return {objective:'equivalent-stargazing',results:out,elapsedMs:Date.now()-started,patterns:patterns.length,skeletons:c.skeletons.length,refinements:stats.refinements,masterBuilds,masterSolves,individualBestRolls:out.length?Math.min(...out.map(r=>r.expectedRolls)):null,equivalentBestRolls:best?eq(best.route):null,searchStats:{...stats,evaluator:evaluator.stats,groupCacheEntries:evaluator.groupCache.size},unobservedGoals:c.getPricingStats().unobservedGoals,inventoryId:ctx.stock.id,errors:[],scope:'bounded direct equivalent-objective search with feasible integer proposals and joint mode search'};
+ await evaluationQueue.flush();
+ const evaluatorStats=Object.fromEntries(Object.entries(evaluator.stats).map(([k,v])=>[k,v+(parallel?.state.stats[k]||0)]));
+ const out=[...results.values()].sort(compare).slice(0,cfg.limit);return {objective:'equivalent-stargazing',results:out,elapsedMs:Date.now()-started,patterns:patterns.length,skeletons:c.skeletons.length,refinements:stats.refinements,masterBuilds,masterSolves,individualBestRolls:out.length?Math.min(...out.map(r=>r.expectedRolls)):null,equivalentBestRolls:best?eq(best.route):null,searchStats:{...stats,master:master.stats,capabilityPricing:c.getPricingStats(),evaluator:evaluatorStats,parallel:{workers:parallel&&parallel.state.available!==false?2:1,...evaluationQueue.stats,streamedRoutes:parallel?.state.streamRoutes.length||0,sharedCacheSent:parallel?.state.sentCacheEntries||0,sharedCacheReceived:parallel?.state.receivedCacheEntries||0},groupCacheEntries:evaluator.groupCache.size+(parallel?.state.groupCacheEntries||0)},unobservedGoals:c.getPricingStats().unobservedGoals,inventoryId:ctx.stock.id,errors:[],scope:'bounded direct equivalent-objective search with feasible integer proposals and joint mode search'};
+ }finally{master.dispose();}
 }
 const api={createEvaluator,pruneNative,optimize,compare};if(typeof module!=='undefined'&&module.exports)module.exports=api;root.ForgeEquivalentSearch=api;
 })(globalThis);
