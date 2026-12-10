@@ -55,7 +55,8 @@ for _,row in ipairs(RAW.items) do
     local group=row.box=="equipment" and equipment or petalaces
     group[row.index+1]=gear(row.item)
 end
-local box=obj({_WeaponArmorInventoryList=obj({mItems=arr(equipment,8,"gear")}),_LvBuffCageInventoryList=obj({mItems=arr(petalaces,8,"gear")})})
+local equipmentLength=8;for _,row in ipairs(RAW.items) do if row.box=="equipment" then equipmentLength=math.max(equipmentLength,row.index+1) end end
+local box=obj({_WeaponArmorInventoryList=obj({mItems=arr(equipment,equipmentLength,"gear")}),_LvBuffCageInventoryList=obj({mItems=arr(petalaces,8,"gear")})})
 local counts={};for _,row in ipairs(RAW.decorations) do counts[#counts+1]=obj({_Id=row.id,_Num=row.count},"gear") end
 local decoarr=arr(counts,#counts,"gear")
 local dm=obj({_PlEquipBox=box,_PlDecorationsBox=obj({_InventoryDataList=obj({mItems=decoarr})})})
@@ -115,13 +116,13 @@ assert(ELM_ExportInventorySnapshot());callback()
 assert(gearWrites==0 and setWrites==0 and clears==0 and creates==0,"snapshot must be read-only")
 local snapshot
 for _,value in pairs(files) do if value.format=="Sunbreak Forge Inventory" then snapshot=value end end
-assert(snapshot and #snapshot.items==8 and #snapshot.decorations==#RAW.decorations,ELM_GetInventoryStatus())
+assert(snapshot and #snapshot.items==#RAW.items and #snapshot.decorations==#RAW.decorations,ELM_GetInventoryStatus())
 for _,row in ipairs(snapshot.items) do
     local original
     for _,r in ipairs(RAW.items) do if r.box==row.box and r.index==row.index then original=r end end
     assert(original and original.fingerprint==row.fingerprint,"Lua/JS fingerprint mismatch")
     assert(ELM_InventoryFingerprint(row.item)==original.fingerprint)
-    assert(#row.referencedBy==1)
+    assert(#row.referencedBy==(row.index<8 and 1 or 0))
 end
 local path="EquipmentLoadouts/OwnedPlans/Bow/owned_1_test.json"
 local function run(plan,filename)
@@ -141,6 +142,33 @@ local function rejected(plan,filename)
     local before=setWrites;run(plan,filename);assert(setWrites==before,"invalid plan wrote a MySet")
     assert(gearWrites==0 and clears==0 and creates==0,"invalid plan entered destructive fallback")
 end
+for i=1,5 do
+    assert(target.fields._ActionIdListMR_Red.values[i]==ORIGINAL.mySetInfo.ActionIdListMR_Red[i])
+    assert(target.fields._ActionIdListMR_Blue.values[i]==ORIGINAL.mySetInfo.ActionIdListMR_Blue[i])
+end
+if ORIGINAL.switchSkillsVersion then
+    local bad=clone(ORIGINAL);bad.mySetInfo.ActionIdListMR_Red[1]=9999;rejected(bad)
+    bad=clone(ORIGINAL);bad.mySetInfo.ActionIdListMR_Blue[1]=0;rejected(bad)
+    bad=clone(ORIGINAL);bad.switchSkillsVersion=99;rejected(bad)
+    bad=clone(ORIGINAL);bad.mySetInfo.ActionIdListMR_Blue[1]=bad.mySetInfo.ActionIdListMR_Blue[2];rejected(bad)
+end
+if ORIGINAL.weaponSettings then
+    if ORIGINAL.weaponSettings.bowgunCustomizeType ~= nil then
+        assert(backups[1].fields.BowgunCustomizeType == ORIGINAL.weaponSettings.bowgunCustomizeType)
+        assert(equipment[1].fields._BowgunCustomizeType == RAW.items[1].item.BowgunCustomizeType)
+        local bad=clone(ORIGINAL);bad.weaponSettings.bowgunCustomizeType=ORIGINAL.weaponInfo.type=="LightBowgun" and 4 or 2;rejected(bad)
+    end
+    if ORIGINAL.weaponSettings.chooseInsect then
+        assert(backups[1].fields.InsectInventoryIndex==ORIGINAL.insect.index)
+        assert(backups[1].fields.InsectIdVal==ORIGINAL.insect.idVal)
+        assert(backups[1].fields["<InsectInventory>k__BackingField"]==equipment[ORIGINAL.insect.index+1])
+        assert(equipment[1].fields._PairInsectInventoryIndex==RAW.items[1].item.PairInsectInventoryIndex)
+        local bad=clone(ORIGINAL);bad.insect.fingerprint=bad.insect.fingerprint.."x";rejected(bad)
+        bad=clone(ORIGINAL);bad.weaponSettings.chooseInsect="yes";rejected(bad)
+        bad=clone(ORIGINAL);bad.weaponSettings.chooseInsect=false;rejected(bad)
+    end
+end
+local bad=clone(ORIGINAL);bad.weaponSettings={unexpected=true};rejected(bad)
 local changed=clone(ORIGINAL);changed.references[2].fingerprint=changed.references[2].fingerprint.."x";rejected(changed)
 changed=clone(ORIGINAL);changed.references[2].index=19999;rejected(changed)
 changed=clone(ORIGINAL);changed.references[2]=changed.references[3];rejected(changed)

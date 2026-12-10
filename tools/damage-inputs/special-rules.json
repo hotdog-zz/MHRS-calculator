@@ -1,0 +1,388 @@
+{
+  "meta": {
+    "scope": "Bounded follow-up audit: GL shelling, CB red shield/phial rounding, Minds Eye/Bludgeoner, SA phials",
+    "sources": {
+      "calculator": "https://kuroyonhon.com/mhrisesb/d/dame.php",
+      "skills": "https://kuroyonhon.com/mhrisesb/program/skill.php",
+      "gunlance": "https://kuroyonhon.com/mhrisesb/memo/9.php",
+      "chargeBlade": "https://kuroyonhon.com/mhrisesb/memo/11.php",
+      "switchAxe": "https://kuroyonhon.com/mhrisesb/memo/10.php"
+    },
+    "round": "For nonnegative hit damage: floor(x+0.5). Round each damage component once, not each multiplicative factor."
+  },
+  "gunlance": {
+    "artilleryByLevel": [
+      1,
+      1.1,
+      1.2,
+      1.3
+    ],
+    "groundSplitter": 1.2,
+    "dangoBombardierLevel2": 1.1,
+    "shellFormula": "round(baseFixed * artillery * groundSplitter * dango * applicableTargetModifiers) + round(baseFire * fireHZ/100 * artillery * groundSplitter * dango * applicableTargetModifiers)",
+    "artilleryBothComponents": true,
+    "groundSplitterBothComponents": true,
+    "dangoBothComponents": true,
+    "scope": "Current final-Sunbreak shell, charged shell, full burst, wyvern fire and applicable shell explosions. Artillery does not globally boost ordinary weapon attacks or stake physical ticks. Ground Splitter has a broader action list including stake ticks; keep action-specific flags.",
+    "otherDangoTiers": "Not audited; do not invent levels 1/3/4 probabilities from this Level2 result.",
+    "referenceNormalLevel8": {
+      "fixed": 44,
+      "fire": 12,
+      "fireHZ30": {
+        "none": 48,
+        "artillery3": 62,
+        "groundSplitter": 57,
+        "dango2": 52,
+        "artillery3GroundSplitter": 75,
+        "allThree": 82
+      },
+      "fireHZ0": {
+        "none": 44,
+        "artillery3": 57,
+        "groundSplitter": 53,
+        "dango2": 48,
+        "allThree": 76
+      },
+      "fireHZ100": {
+        "dango2": 61,
+        "allThree": 97
+      }
+    },
+    "eruptingCannonBuff": {
+      "source": "https://kuroyonhon.com/mhrisesb/memo/9.php",
+      "attackPanelMultiplier": 1.3,
+      "elementPanelMultiplier": 1.3,
+      "statusMultiplier": 1,
+      "durationSeconds": 30,
+      "stage": "panel multiplicative section before flat skill additions. Does not multiply base shelling fixed/fire tables."
+    }
+  },
+  "chargeBlade": {
+    "redShieldOrdinaryAxe": {
+      "rawDamage": 1.1,
+      "elementDamage": 1
+    },
+    "elementPhialFormula": "round(elementPanel * elementCoefficient * redElement * elementalHZ/100 * elementTargetModifiers) + round(attackPanel * fixedRawCoefficient * redFixedRaw * fixedTargetModifiers)",
+    "elementPhialNeverUses": [
+      "critical hit",
+      "weapon sharpness",
+      "physical hitzone",
+      "ordinary axe red-shield 1.1 applied globally"
+    ],
+    "redShieldPhialMultipliers": {
+      "ed1_ed2_aed_counterAed": {
+        "impact": 1.32,
+        "element": 1.3,
+        "fixedRaw": 1.1
+      },
+      "airDash": {
+        "impact": 1.2,
+        "element": 1.3,
+        "fixedRaw": 1
+      },
+      "saed_counterSaed": {
+        "impact": 1,
+        "element": 1,
+        "fixedRaw": 1,
+        "reason": "SAED coefficients are complete red-shield-only action values; do not add generic red-shield multipliers."
+      },
+      "swordCharge_guardPoint_shieldThrust_firingPin": {
+        "impact": 1,
+        "element": 1,
+        "fixedRaw": 1
+      }
+    },
+    "dragonblight": "Strong-element phial does not occur at all, including its fixed raw supplement.",
+    "phialTable": "../motions/charge-blade-phials.json",
+    "referenceAED": {
+      "weapon": "reference 100259, Primordial CB, attack320 dragon51 purple sharpness",
+      "target": "physical100 dragon30, defense1",
+      "noRed": {
+        "weaponHit": 419,
+        "elementPerPhial": 77,
+        "fixedRawPerPhial": 3,
+        "phialCount": 3,
+        "total": 659
+      },
+      "red": {
+        "weaponHit": 459,
+        "elementPerPhial": 99,
+        "fixedRawPerPhial": 4,
+        "phialCount": 3,
+        "total": 768
+      },
+      "redDragonHZ0": {
+        "weaponHit": 440,
+        "fixedRawPerPhial": 4,
+        "phialCount": 3,
+        "total": 452
+      }
+    },
+    "referenceOrdinaryAxeRisingSlash": {
+      "noRed": 175,
+      "red": 190,
+      "unchangedElementComponent": 19
+    }
+  },
+  "mindsEye": {
+    "hardCriterion": "effectivePhysicalSharpness * yellowSharpnessTimingCorrection * physicalHitzone < 45",
+    "strictLessThan": 45,
+    "effectiveSharpnessIncludes": "action sharpness corrections, GS charge sharpness, bow close-range coating melee sharpness",
+    "levelRawMultipliers": [
+      1,
+      1.1,
+      1.15,
+      1.3
+    ],
+    "levelProcChances": [
+      0,
+      0.5,
+      1,
+      1
+    ],
+    "level1ExpectedRule": "Average independently rounded proc/non-proc physical damage; do not replace with pre-round multiplier1.05.",
+    "appliesTo": [
+      "eligible melee hits",
+      "SA amped followups",
+      "bowgun melee",
+      "bow melee"
+    ],
+    "excludes": [
+      "ammo or arrows including slicing ammo",
+      "kinsect",
+      "GL stake explosion",
+      "fixed damage",
+      "Silkbind Glide"
+    ]
+  },
+  "bludgeoner": {
+    "level1": {
+      "maxSharpness": "yellow",
+      "attackMultiplier": 1.05
+    },
+    "level2": {
+      "maxSharpness": "yellow",
+      "attackMultiplier": 1.1
+    },
+    "level3": {
+      "maxSharpness": "green",
+      "attackMultiplier": 1.1
+    },
+    "stage": "attack-panel multiplier, not physical-damage-stage multiplier"
+  },
+  "switchAxe": {
+    "powerPhialRawDamage": 1.15,
+    "elementPhialElementDamage": 1.45,
+    "stage": "damage stage; only eligible sword/phial action components, not blanket axe or hunter-panel multiplier",
+    "elementCounterSpecial": "Author documents successful Elemental Burst Counter additional sword hits other than amped followup applying strong-element phial1.45 twice. Preserve action-specific exception; never double every attack."
+  },
+  "chargeMaster": {
+    "source": "https://kuroyonhon.com/mhrisesb/program/skill.php",
+    "verification": "https://kuroyonhon.com/mhrisesb/memo/18.php",
+    "elementByLevel": {
+      "GreatSword": [
+        1,
+        1.1,
+        1.3,
+        1.5
+      ],
+      "LongSword": [
+        1,
+        1.1,
+        1.2,
+        1.3
+      ],
+      "SwordAndShield": [
+        1,
+        1.5,
+        1.75,
+        2
+      ],
+      "Hammer": [
+        1,
+        1.1,
+        1.15,
+        1.2
+      ],
+      "Lance": [
+        1,
+        1.3,
+        1.5,
+        1.75
+      ],
+      "GunLance": [
+        1,
+        1.3,
+        1.5,
+        1.75
+      ],
+      "ChargeBlade": [
+        1,
+        1.1,
+        1.3,
+        1.5
+      ],
+      "HeavyBowgunElementAmmo": [
+        1,
+        1.05,
+        1.1,
+        1.15
+      ],
+      "HeavyBowgunWyvernAmmo": [
+        1,
+        1.5,
+        1.75,
+        2
+      ],
+      "Bow": [
+        1,
+        1.05,
+        1.1,
+        1.15
+      ]
+    },
+    "statusExceptions": {
+      "SwordAndShield": [
+        1,
+        1.2,
+        1.3,
+        1.5
+      ],
+      "Hammer": [
+        1,
+        1.05,
+        1.1,
+        1.15
+      ]
+    },
+    "stage": "element damage component after rounded element panel/bow charge; do not alter attack panel or physical damage.",
+    "eligibility": "Needs action/per-hit chargeMasterEligible metadata. Neither weapon membership nor generic charged flag is sufficient. Unknown actions must not auto-apply.",
+    "confirmed": {
+      "GreatSword": "Charged actions at actual charge1/2/3 apply. Uncharged strong charged slash/true charged slash/rage slash do not. Hunting Edge uncharged plunging thrust still counts as charge1 and applies. Guard Tackle/Leaping Wide Slash inherit whether preceding action was charged.",
+      "LongSword": "Spirit Release Slash without consuming spirit gauge does not apply. Consuming charged version applies.",
+      "Hammer": "Charged followup/charged follow-through/charged spinning strong uppercut apply. Courage extra hits do not. Silkbind Spinning Bludgeon and Dash Breaker apply even uncharged.",
+      "Lance": "Counter thrust applies. Spiral Thrust not verified, do not infer.",
+      "ChargeBlade": "Charged double slash applies. Charged rising slash, Condensed Element Slash, Condensed Spinning Slash do not.",
+      "HeavyBowgun": "Actual charged elemental ammo applies, including dragon/piercing dragon. Charged wyvern ammo uses separate high element table. Sticky ammo excluded.",
+      "Bow": "Even charge1 applies. Normal arrow, power shot, power volley, Dragon Piercer, Aerial Aim, Butchers Bind added hit verified."
+    }
+  },
+  "frostcraft": {
+    "source": "https://kuroyonhon.com/mhrisesb/program/skill.php",
+    "verification": "https://kuroyonhon.com/mhrisesb/memo/18.php",
+    "multipliersByGaugeStage": {
+      "melee": [
+        1,
+        1.05,
+        1.2,
+        1.3
+      ],
+      "bowgun": [
+        1,
+        1.1,
+        1.2,
+        1.25
+      ],
+      "bow": [
+        1,
+        1.05,
+        1.2,
+        1.25
+      ],
+      "cluster_wyvern_wyvernblast_counterWyvernblast": [
+        1,
+        1.05,
+        1.1,
+        1.15
+      ]
+    },
+    "appliesTo": "physical and elemental damage; GL shell fixed/fire, CB impact and strong-element phials also apply melee table. No kinsect effect.",
+    "specialAmmoScope": "Cluster exception concerns explosion; its small impact hit is bowgun category. Sticky explosion uses ordinary bowgun table. Wyvernsnipe uses ordinary bowgun table.",
+    "gaugeNotSkillLevel": "Skill1/2/3 unlocks maximum gauge stage; actual multiplier uses current gauge at hit.",
+    "rangedSnapshot": "Ammo/arrows snapshot gauge when fired; all piercing ticks retain that gauge. Wyvernblast snapshots when placed.",
+    "comboWarning": "Melee multihit hits drain the gauge. Applying fixed gauge to whole combo is a conditional sustained-stage calculation, not automatic gauge-depletion simulation."
+  },
+  "criticalFirepower": {
+    "source": "https://kuroyonhon.com/mhrisesb/memo/18.php",
+    "scope": "LBG switch skill, at its appropriate critical distance. Physical component only.",
+    "rawMultipliers": {
+      "normal": 1.3,
+      "pierce": 1.1,
+      "spread": 1.2,
+      "shrapnel": 1.1,
+      "element": 1.1,
+      "piercingElement": 1.1,
+      "dragon": 1.1,
+      "piercingDragon": 1.1,
+      "statusImpact": 1.2,
+      "stickyImpact": 1.2,
+      "slicingImpact": 1.2
+    },
+    "excludedComponents": [
+      "element damage",
+      "sticky explosion",
+      "slicing cutting ticks"
+    ],
+    "distanceCaution": "Not a blanket factor at every range. This switch skill changes valid ranges; near-range cases lose the critical multiplier. Do not silently apply while user has chosen noncritical distance."
+  },
+  "rampageWeaponSpecific": {
+    "source": "https://kuroyonhon.com/mhrisesb/memo/34.php",
+    "demonModeAffinityDecoration": {
+      "id": 1048581,
+      "affinityAdd": 20,
+      "condition": "Dual blades Demon/Feral Demon mode",
+      "sharpnessConsumption": 2,
+      "not": "No generic silkbind raw multiplier. Base-Rise weapon rampage skill guarantee crit is distinct from Sunbreak decoration."
+    },
+    "kinsectSupercharge": {
+      "kinsectRawDamageMultiplier": 1.8,
+      "kinsectElementMultiplier": 1,
+      "kinsectStaminaConsumptionMultiplier": 1.5,
+      "hunterWeaponDamageMultiplier": 1
+    },
+    "switcher": {
+      "powerPhial": {
+        "swordMorphAndAmpedFollowupExtraRaw": 1.1,
+        "axeMorphRawPhialGranted": 1.15
+      },
+      "elementPhial": {
+        "swordMorphAndAmpedFollowupExtraElement": 1.1,
+        "axeMorphElementPhialGranted": 1.45
+      },
+      "dragonPhial": {
+        "swordMorphAndAmpedFollowupExtraElement": 1.1,
+        "axeMorphDragonPhialGranted": true
+      },
+      "statusPhialNote": "Poison/Paralysis/Exhaust have specialized status application. Do not treat as generic raw damage bonus.",
+      "requires": "Per-hit mode/morph/amped-followup metadata; no all-attacks blanket bonus."
+    }
+  },
+  "grinderSharp": {
+    "source": "https://kuroyonhon.com/mhrisesb/program/skill.php",
+    "activeRawSharpnessMultiplier": 1.1,
+    "activeElementSharpnessMultiplier": 1.075,
+    "levelDifferences": "Only activation condition/duration differs, not these active multipliers.",
+    "stage": "sharpness modifier; do not apply to fixed damage bypassing sharpness."
+  },
+  "bowgunArtilleryScope": {
+    "source": "https://kuroyonhon.com/mhrisesb/program/skill.php",
+    "appliesTo": [
+      "Sticky fixed raw explosion",
+      "Wyvern ammo fixed raw component"
+    ],
+    "doesNotApplyTo": [
+      "Cluster ammo",
+      "Sticky fire component",
+      "Wyvern ammo fire component"
+    ]
+  },
+  "rapidFireSpecial": {
+    "source": "https://kuroyonhon.com/mhrisesb/memo/13.php",
+    "rawComponentMultiplier": 0.7,
+    "elementComponentMultiplier": 0.5,
+    "stickyFireExplicitlyConfirmed": true,
+    "sticky1ProjectilesPerCartridge": 2,
+    "slicingProjectilesPerCartridge": 2,
+    "calculation": "Compute and round each projectile component/hit with RF factors, then sum actual projectiles. Fixed raw is still physical for RF factor. Do not multiply final mixed raw+fire damage by0.7."
+  }
+}

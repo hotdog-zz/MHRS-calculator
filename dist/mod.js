@@ -1,6 +1,7 @@
 /* Adapter for EquipmentLoadoutsManager Ver1.1. No game code is executed. */
 (function(root){
 'use strict';
+const W=root.ForgeWeaponOptions||(typeof require==='function'?require('./weapon-options.js'):null);
 const C=root.ForgeConfig||(typeof require==='function'?require('./config.js'):null);
 const WEAPONS={GreatSword:0x08100000,ShortSword:0x08200000,Hammer:0x08300000,Lance:0x08400000,LongSword:0x08500000,SlashAxe:0x08600000,GunLance:0x08700000,DualBlades:0x08800000,Horn:0x08900000,InsectGlaive:0x08a00000,ChargeAxe:0x08b00000,LightBowgun:0x08c00000,HeavyBowgun:0x08d00000,Bow:0x08e00000};
 const ARMORS={Head:0x0c100000,Chest:0x0c200000,Arm:0x0c300000,Waist:0x0c400000,Leg:0x0c500000};
@@ -81,6 +82,9 @@ function importInto(data,current,text,mode,engine){
  if(!['template','full'].includes(mode))throw new Error('请选择模板导入或全导入');
  const template=parse(data,text);let next=clone(current),loadout;
  next.weaponId=equipmentFromGame(template.inventoryList[0].IdVal);
+ try{const w=data.weapons.find(w=>w.id===next.weaponId),item=template.inventoryList[0];next.weaponConfig=W.normalize(data,w.id,{augment:W.fromItem(data,w.id,item),bowgun:W.BOWGUN[w.type]?item.BowgunCustomizeType:-1,insectId:w.type==='insect_glaive'?(data.kinsects?.find(k=>k.id===template.backupList[0].InsectIdVal)?.id??null):null});}catch{delete next.weaponConfig;}
+ if(next.options?.ownedOnly)next.weaponConfig=W.defaults();
+ const switchSkills=W.switchFromTemplate(data,next.weaponId,template);if(switchSkills)next.weaponConfig={...(next.weaponConfig||W.defaults()),switchSkills};
  next.rampageDecorationId=C.validateRampageId(data,template.backupList[0].HyakuryuDecoId);
  if(mode==='full'){loadout=readLoadout(data,template,engine);next.skills=loadout.skills;}
  return {template,state:next,loadout};
@@ -119,7 +123,8 @@ function checkWeaponAugmentTransfer(data,source,target,item){
   if(atom.Id&&!support?.[atom.Id]?.includes(atom.ValueIndex))throw new Error('模板的武器强化条目 '+atom.Id+' 不适用于'+target.name+'，请导入这把武器的模板后再导出');
  }
 }
-function rampageSlot(data,target,template){
+function rampageSlot(data,target,template,request){
+ if(request?.weaponConfig?.augment.mode!==undefined&&request.weaponConfig.augment.mode!=='template')return W.effective(data,request).rampageSlot;
  let slot=target.rampageSlot||0;
  if(!template)return slot;
  const item=template.inventoryList[0],source=data.weapons.find(w=>equipmentToGame(w.id)===item.IdVal);
@@ -143,6 +148,7 @@ function exportLoadout(data,template,result,request,engine,{index=1,now=Date.now
  const validator=request.options?.presetEquipment?(root.ForgeInventory||(typeof require==='function'?require('./inventory.js'):null)).validatePreset:engine.validateResult;
  const mod=parse(data,template),verified=validator(data,request,result),weapon=data.weapons.find(w=>w.id===verified.weaponId),oldWeapon=data.weapons.find(w=>w.id===equipmentFromGame(mod.inventoryList[0].IdVal));
  if(weapon.type!==oldWeapon.type)throw new Error('模板武器类型为'+oldWeapon.typeName+'，请导入'+weapon.typeName+'模板后再导出');
+ W.applyToItem(data,request,mod.inventoryList[0],mod.backupList[0]);
  checkWeaponAugmentTransfer(data,oldWeapon,weapon,mod.inventoryList[0]);
  const explicit=request.rampageDecorationId!==undefined,rampageId=explicit?C.validateRampageId(data,request.rampageDecorationId):mod.backupList[0].HyakuryuDecoId;
  checkRampageTransfer(data,oldWeapon,weapon,mod.inventoryList[0],rampageId,explicit);
@@ -165,6 +171,8 @@ function exportLoadout(data,template,result,request,engine,{index=1,now=Date.now
  const displayName=name===undefined?((mod.mySetInfo.Name||'').trim()||'工房配装').slice(0,70):String(name).trim();
  if(!displayName)throw new Error('请填写配装名称');
  if(displayName.length>70)throw new Error('配装名称最多70个字符');
+ if(request.weaponConfig){const c=W.normalize(data,request.weaponId,request.weaponConfig);mod.weaponCustomization={version:1,explicitAugment:c.augment.mode!=='template',chooseInsect:c.insectId!==null};}
+ if(W.applyToMySet(data,request,mod.mySetInfo))mod.switchSkillsVersion=1;
  mod.mySetInfo.Name=displayName;mod.mySetInfo.IsUsing=true;mod.uiInfo={displayName,weaponName:weapon.name,weaponType:modWeaponType(weapon)};
  const filename=index+'_'+base62(Math.floor(now/1000))+'.json';
  return {payload:mod,filename,directory:'reframework/data/EquipmentLoadouts/'+mod.uiInfo.weaponType+'/'};

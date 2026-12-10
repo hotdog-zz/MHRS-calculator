@@ -1,6 +1,7 @@
 /* Self-contained loadout sharing. QR links use the public project, without account or Mod template. */
 (function(root){
 'use strict';
+const WeaponOptions=root.ForgeWeaponOptions||(typeof require==='function'?require('./weapon-options.js'):null);
 const E=root.ForgeEngine||(typeof require==='function'?require('./engine.js'):null);
 const I=root.ForgeInventory||(typeof require==='function'?require('./inventory.js'):null);
 const C=root.ForgeConfig||(typeof require==='function'?require('./config.js'):null);
@@ -41,10 +42,11 @@ function pack(data,request,result){
  })];});
  const c=r.charm,charm=c.empty?[0]:c.fixed?[1,c.id]:[2,c.method,c.skills.map(s=>[s.skill_id,s.level]),c.slots];
  const payload=[1,data.meta.version,r.weaponId,(o.augment?1:0)|(o.deleteSkills?2:0)|(o.defenseFallback?4:0)|(o.sex==='FemaleOnly'?8:0)|(o.rank==='Master'?16:0),[...q.skills].sort((a,b)=>a.id-b.id).map(s=>[s.id,s.level]),armors,charm,r.decorations.map(d=>[d.id,d.count])];
- if(preset){payload[0]=3;payload.push(q.rampageDecorationId??-1);}else if(q.rampageDecorationId!==undefined){payload[0]=2;payload.push(q.rampageDecorationId);}return payload;
+ if(q.weaponConfig){const wc=clone(q.weaponConfig);delete wc.insectKey;payload[0]=preset?5:4;payload.push(q.rampageDecorationId??-1,wc);}
+ else if(preset){payload[0]=3;payload.push(q.rampageDecorationId??-1);}else if(q.rampageDecorationId!==undefined){payload[0]=2;payload.push(q.rampageDecorationId);}return payload;
 }
 function unpack(data,p){
- check(Array.isArray(p)&&((p[0]===1&&p.length===8)||([2,3].includes(p[0])&&p.length===9)),'不支持的方案格式');check(p[1]===data.meta.version,'方案数据版本不一致，请更新配装工房后导入');
+ check(Array.isArray(p)&&((p[0]===1&&p.length===8)||([2,3].includes(p[0])&&p.length===9)||([4,5].includes(p[0])&&p.length===10)),'不支持的方案格式');check(p[1]===data.meta.version,'方案数据版本不一致，请更新配装工房后导入');
  const [, ,weaponId,flags,goals,armors,charm,decos]=p;
  check(Number.isInteger(flags)&&flags>=0&&flags<32&&Array.isArray(goals)&&goals.length<=256&&Array.isArray(armors)&&armors.length===5&&Array.isArray(charm)&&Array.isArray(decos)&&decos.length<=64);
  const pieces=armors.map((row,i)=>{
@@ -61,9 +63,9 @@ function unpack(data,p){
  let c;if(charm[0]===0){check(charm.length===1);c={id:'none',empty:true,name:'不使用护石',skills:[],slots:[]};}
  else if(charm[0]===1){check(charm.length===2);const f=data.fixedCharms.find(f=>f.id===charm[1]);check(f,'未知特典护石');c={...clone(f),fixed:true,name:f.name_zh};}
  else {check(charm[0]===2&&charm.length===4&&Array.isArray(charm[2])&&charm[2].length<=2&&Array.isArray(charm[3])&&charm[3].length<=3);c=cleanCharm(data,{method:charm[1],skills:charm[2].map(s=>{check(Array.isArray(s)&&s.length===2);return {skill_id:s[0],level:s[1]};}),slots:charm[3]});}
- const request=C.normalize(data,{weaponId,...([2,3].includes(p[0])&&p[8]!==-1?{rampageDecorationId:C.validateRampageId(data,p[8])}:{}),skills:goals.map(s=>{check(Array.isArray(s)&&s.length===2);return {id:s[0],level:s[1]};}),options:{...(p[0]===3?{presetEquipment:true}:{}),augment:!!(flags&1),deleteSkills:!!(flags&2),defenseFallback:!!(flags&4),sex:flags&8?'FemaleOnly':'MaleOnly',rank:flags&16?'Master':'all',noCharm:!!c.empty}});
- if(p[0]!==3)E.validateRequest(data,request);
- const result=(p[0]===3?I.validatePreset:E.validateResult)(data,request,{weaponId,armors:pieces,charm:c,decorations:decos.map(t=>{check(Array.isArray(t)&&t.length===2);return {id:t[0],count:t[1]};})});
+ const request=C.normalize(data,{weaponId,...([2,3,4,5].includes(p[0])&&p[8]!==-1?{rampageDecorationId:C.validateRampageId(data,p[8])}:{}),...(p[0]>=4?{weaponConfig:WeaponOptions.normalize(data,weaponId,p[9])}:{}),skills:goals.map(s=>{check(Array.isArray(s)&&s.length===2);return {id:s[0],level:s[1]};}),options:{...([3,5].includes(p[0])?{presetEquipment:true}:{}),augment:!!(flags&1),deleteSkills:!!(flags&2),defenseFallback:!!(flags&4),sex:flags&8?'FemaleOnly':'MaleOnly',rank:flags&16?'Master':'all',noCharm:!!c.empty}});
+ if(![3,5].includes(p[0]))E.validateRequest(data,request);
+ const result=([3,5].includes(p[0])?I.validatePreset:E.validateResult)(data,request,{weaponId,armors:pieces,charm:c,decorations:decos.map(t=>{check(Array.isArray(t)&&t.length===2);return {id:t[0],count:t[1]};})});
  return {request:lockedRequest(data,request,result),result};
 }
 async function encode(data,request,result){
@@ -85,7 +87,7 @@ async function parseText(data,text){
  check(p.application==='Sunbreak Forge'&&p.request&&p.result,'请选择本工具导出的完整方案JSON，条件JSON不包含具体方案');
  if(p.dataVersion!=null)check(p.dataVersion===data.meta.version,'方案数据版本不一致，请更新配装工房后导入');
  const q=C.normalize(data,p.request),r=p.result;check(Array.isArray(r.armors)&&Array.isArray(r.decorations)&&r.charm);
- const result={weaponId:r.weaponId,armors:r.armors.map(p=>({id:p.id,atoms:p.atoms})),charm:cleanCharm(data,r.charm),decorations:r.decorations.map(d=>({id:d.id,count:d.count}))};
+ const result={...(q.options.ownedOnly&&r.weaponConfig?{weaponConfig:WeaponOptions.normalize(data,q.weaponId,r.weaponConfig)}:{}),weaponId:r.weaponId,armors:r.armors.map(p=>({id:p.id,atoms:p.atoms})),charm:cleanCharm(data,r.charm),decorations:r.decorations.map(d=>({id:d.id,count:d.count}))};
  return encode(data,q,result);
 }
 function makeQr(token){try{const qr=QR(0,'M');qr.addData(token,'Byte');qr.make();return qr;}catch{throw new Error('方案数据超过二维码容量，请使用方案JSON分享');}}
@@ -158,7 +160,7 @@ function renderImage(data,shared,createCanvas=newCanvas){
   summary:E.fallbackSummary(p.fallback)
  }));
  cards.push(layoutCard({owner:'charm',title:'护石 · '+charm.name,stats:'孔位 '+(charm.slots.join('-')||'无')+'    '+(charm.empty?'未使用护石':'技能与孔位已校验'),lines:[],skills:charm.skills.map(s=>skill(data,s.skill_id).name+' Lv'+s.level),decos:placements('charm'),summary:''}));
- const weaponCard=layoutCard({owner:weapon.id,title:'武器 · '+weapon.name,stats:weapon.typeName+'    原生孔位 '+(weapon.slots.join('-')||'无'),lines:[],skills:['使用原生武器孔位','百龙珠 · '+C.rampageLabel(data,shared.request)],decos:placements(weapon.id),summary:''});
+ const weaponCard=layoutCard({owner:weapon.id,title:'武器 · '+weapon.name,stats:weapon.typeName+'    原生孔位 '+(weapon.slots.join('-')||'无'),lines:[],skills:['使用原生武器孔位','百龙珠 · '+C.rampageLabel(data,shared.request),...(shared.request.weaponConfig?[WeaponOptions.label(data,shared.request),...WeaponOptions.switchLabels(data,shared.request)]:[])],decos:placements(weapon.id),summary:''});
  const top=156;let y=top;for(const card of [weaponCard,...cards]){card.x=P;card.y=y;card.width=LW;y+=card.height+12;}
  const totals=Object.entries(r.totals).filter(([,n])=>n>0).map(([id,n])=>({id:+id,level:Math.min(n,skill(data,+id).max)})).sort(C.compareSkills);
  setMeasure(26);let skillY=top+70;const finalSkills=totals.map(s=>{const lines=wrap(measure,skill(data,s.id).name,RW-135),height=Math.max(43,lines.length*34+8),item={...s,lines,y:skillY,height};skillY+=height;return item;});

@@ -1,4 +1,4 @@
-importScripts('./vendor/highs.js','./engine.js','./config.js','./mod.js','./inventory.js');
+importScripts('./weapon-options.js','./vendor/highs.js','./engine.js','./config.js','./mod.js','./inventory.js');
 let runtime;
 self.onmessage=async event=>{
  try{
