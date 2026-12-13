@@ -45,8 +45,8 @@ function createContext(data,armorId,mode='normal'){
 }
 function levels(ctx,records){const out=new Map(ctx.native);for(const r of records)if(r.category===20)out.set(r.skillId,(out.get(r.skillId)||0)+r.value);return out;}
 function validateEffect(ctx,records,e){
- // Slot records retain their full growth and cost during generation. Only the
- // final slot application saturates at 4-4-4, even if one record already exceeds room.
+ // The limit applies to a single draw. Earlier growth never consumes this capacity.
+ if(e.category===19)return e.value>12-sum(ctx.armor.slots)?'slot':null;
  if(e.category!==20)return null;
  const current=levels(ctx,records),lv=current.get(e.skillId)||0,s=ctx.skills.get(e.skillId);
  if(e.value<0&&(!ctx.native.has(e.skillId)||lv<=0))return 'skill';
@@ -75,7 +75,7 @@ function draw(ctx,state,rng){
  if(!row)return {reason:'empty',third,closing};const v=rollValue(row,rng);if(!v)return {reason:'empty',third,closing};
  const e={atomId:row.id,category:row.category,cost:row.cost,value:v.value,valueIndex:v.value_index,count:1,...(closing?{fallback:true}:{})};
  if(row.category===20){
-  let candidates;if(row.cost<0)candidates=[...ctx.native.keys()];else {candidates=(ctx.buckets.get(row.cost)||[]).map(s=>s.id);if(third){const deleted=new Set(records.filter(r=>r.category===20&&r.value<0).map(r=>r.skillId));candidates=candidates.filter(id=>!deleted.has(id));}}
+  let candidates;if(row.cost<0)candidates=[...ctx.native.keys()];else {candidates=(ctx.buckets.get(row.cost)||[]).map(s=>s.id);}
   if(!candidates.length)return {reason:'empty',third,closing};e.skillId=candidates[rng.int(candidates.length)];
  }else if([13,14,15].includes(row.category))e.attribute=attr(row);
  return {effect:e,third,closing,fixed};
@@ -93,7 +93,8 @@ function roll(ctx,rng,options={}){
  while(state.cost<ctx.armor.budget&&state.records.length<7&&state.failures<50){
   check(++attempts<=maxAttempts,'单次炼化超过保护次数，已停止本次模拟；请检查规则或种子');
   const d=options.draw?options.draw(ctx,state,rng):draw(ctx,state,rng),e=d.effect;let reason=d.reason;
-  if(e&&!reason){if(state.cost+e.cost>ctx.armor.budget)reason='budget';else reason=validateEffect(ctx,state.records,e);}
+  if(e&&!reason){if(state.cost+e.cost>ctx.armor.budget)reason='budget';else if(d.third&&state.records.some(a=>a.category===20&&a.value<0&&a.skillId===e.skillId))reason='skill';
+   else reason=validateEffect(ctx,state.records,e);}
   // Skills+ retries step three for skill checks, but not a budget/empty failure.
   if(!(d.third&&reason==='skill'))state.step++;
   if(!e||reason){state.failures++;if(trace)trace.push({attempt:attempts,effect:e||null,accepted:false,reason,records:state.records.length,cost:state.cost});continue;}

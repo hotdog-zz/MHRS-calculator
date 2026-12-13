@@ -30,7 +30,7 @@ function cleanCharm(data,c){
 }
 function lockedRequest(data,request,result){
  const q=C.normalize(data,request);
- q.options.fixedArmors=Object.fromEntries(result.pieces.map(p=>[p.part,{id:p.id,atoms:clone(p.atoms)}]));
+ q.options.fixedArmors=Object.fromEntries(result.pieces.map(p=>[p.part,{id:p.id,...(p.augmentMode&&p.augmentMode!=='auto'?{augmentMode:p.augmentMode}:{}),atoms:clone(p.atoms)}]));
  q.options.noCharm=!!result.charm.empty;if(result.charm.empty)delete q.options.fixedCharm;else q.options.fixedCharm=cleanCharm(data,result.charm);
  return q;
 }
@@ -39,7 +39,7 @@ function pack(data,request,result){
  const armors=E.PARTS.map(part=>{const p=r.pieces.find(p=>p.part===part);return [p.id,E.orderedAtoms(data,p,p.atoms).map(a=>{
   const raw=data.atoms.find(v=>v.pool===p.pool&&v.id===a.atomId),v=raw.values.find(v=>v.value===a.value&&(a.valueIndex==null||v.value_index===a.valueIndex));
   return [a.atomId,a.skillId??-1,v.value_index,a.count,a.fallback?1:0];
- })];});
+ }),...(p.augmentMode&&p.augmentMode!=='auto'?[p.augmentMode]:[])];});
  const c=r.charm,charm=c.empty?[0]:c.fixed?[1,c.id]:[2,c.method,c.skills.map(s=>[s.skill_id,s.level]),c.slots];
  const payload=[1,data.meta.version,r.weaponId,(o.augment?1:0)|(o.deleteSkills?2:0)|(o.defenseFallback?4:0)|(o.sex==='FemaleOnly'?8:0)|(o.rank==='Master'?16:0),[...q.skills].sort((a,b)=>a.id-b.id).map(s=>[s.id,s.level]),armors,charm,r.decorations.map(d=>[d.id,d.count])];
  if(q.weaponConfig){const wc=clone(q.weaponConfig);delete wc.insectKey;payload[0]=preset?5:4;payload.push(q.rampageDecorationId??-1,wc);}
@@ -50,11 +50,11 @@ function unpack(data,p){
  const [, ,weaponId,flags,goals,armors,charm,decos]=p;
  check(Number.isInteger(flags)&&flags>=0&&flags<32&&Array.isArray(goals)&&goals.length<=256&&Array.isArray(armors)&&armors.length===5&&Array.isArray(charm)&&Array.isArray(decos)&&decos.length<=64);
  const pieces=armors.map((row,i)=>{
-  check(Array.isArray(row)&&row.length===2&&Array.isArray(row[1])&&row[1].length<=7);
+  check(Array.isArray(row)&&(row.length===2||row.length===3&&['normal','skills','slots','stable'].includes(row[2]))&&Array.isArray(row[1])&&row[1].length<=7);
   const a=data.armors.find(a=>a.id===row[0]&&a.part===E.PARTS[i]);check(a,'方案包含未知防具或部位不正确');
   row[1].forEach(t=>check(Array.isArray(t)&&t.length===5&&t.every(Number.isSafeInteger)&&[0,1].includes(t[4])));
   // Resolve against the selected armor, never a same-ID effect in another Pool.
-  return {id:a.id,atoms:row[1].map(t=>{
+  return {id:a.id,...(row[2]?{augmentMode:row[2]}:{}),atoms:row[1].map(t=>{
    const raw=data.atoms.find(v=>v.pool===a.pool&&v.id===t[0]),v=raw?.values.find(v=>v.value_index===t[2]);check(raw&&v,'方案炼化词条不在装备数据中');
    check(raw.category===20?t[1]>=0:t[1]===-1,'方案词条的技能字段不正确');
    return {atomId:t[0],value:v.value,valueIndex:t[2],count:t[3],...(raw.category===20?{skillId:t[1]}:{}),...(t[4]?{fallback:true}:{})};
@@ -87,7 +87,7 @@ async function parseText(data,text){
  check(p.application==='Sunbreak Forge'&&p.request&&p.result,'请选择本工具导出的完整方案JSON，条件JSON不包含具体方案');
  if(p.dataVersion!=null)check(p.dataVersion===data.meta.version,'方案数据版本不一致，请更新配装工房后导入');
  const q=C.normalize(data,p.request),r=p.result;check(Array.isArray(r.armors)&&Array.isArray(r.decorations)&&r.charm);
- const result={...(q.options.ownedOnly&&r.weaponConfig?{weaponConfig:WeaponOptions.normalize(data,q.weaponId,r.weaponConfig)}:{}),weaponId:r.weaponId,armors:r.armors.map(p=>({id:p.id,atoms:p.atoms})),charm:cleanCharm(data,r.charm),decorations:r.decorations.map(d=>({id:d.id,count:d.count}))};
+ const result={...(q.options.ownedOnly&&r.weaponConfig?{weaponConfig:WeaponOptions.normalize(data,q.weaponId,r.weaponConfig)}:{}),weaponId:r.weaponId,armors:r.armors.map(p=>({id:p.id,augmentMode:p.augmentMode,atoms:p.atoms})),charm:cleanCharm(data,r.charm),decorations:r.decorations.map(d=>({id:d.id,count:d.count}))};
  return encode(data,q,result);
 }
 function makeQr(token){try{const qr=QR(0,'M');qr.addData(token,'Byte');qr.make();return qr;}catch{throw new Error('方案数据超过二维码容量，请使用方案JSON分享');}}

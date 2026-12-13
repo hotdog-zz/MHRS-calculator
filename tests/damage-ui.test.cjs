@@ -157,8 +157,18 @@ test('一套有气血觉醒另一套没有，复制后摘要与伤害仅在持�
  assert.match(comparisonRow(p,first),/气血觉醒阶段2/);assert(!/气血觉醒|连击|精神抖擞/.test(comparisonRow(p,second)));p.click('compare-select:'+first);p.click('compare-conditions');const row=p.ui.getComparisonRows().find(r=>r.id===second);assert.equal(row.context.bloodAwakening,0);assert.equal(row.context.burst,'off');assert.equal(row.context.maxMight,false);assert.equal(row.result.panel.attack,310);assert.equal(row.result.totals.normal,107);
  p.click('compare-select:'+second);const fresh=page(store);assert(!/气血觉醒|连击|精神抖擞/.test(comparisonRow(fresh,second)));assert.equal(fresh.ui.getState().context.bloodAwakening,0);assert.equal(fresh.ui.getResult().context.bloodAwakening,0);
 });
-test('旧记录的失效标记不冒充技能触发，普通狂龙克服和红血状态仍保留',()=>{
- const store=browserStore(),p=page(store);p.click('compare-copy');const state=p.ui.getComparisonState(),second=state.activeId,raw=JSON.parse(store.getItem('sunbreak-forge-damage-v1'));raw.comparison.cases.find(r=>r.id===second).context={...raw.comparison.cases.find(r=>r.id===second).context,bloodAwakening:2,frost:3,burst:'full',maxMight:true,coalescence:true,fullHealth:false,redHealth:'high',frenzy:'overcome',weaponBuff:true,elementReload:true};store.setItem('sunbreak-forge-damage-v1',JSON.stringify(raw));const fresh=page(store),html=comparisonRow(fresh,second);assert(!/气血觉醒|寒气|连击|精神抖擞|因祸得福|武器增益|属性强化装填/.test(html));assert.match(html,/红血≥60%/);assert.match(html,/狂龙 克服/);assert.equal(fresh.ui.getResult().panel.affinity,15);
+test('旧记录和红血偏好仍保留，但比较摘要只展示当前方案适用的技能触发',()=>{
+ const store=browserStore(),p=page(store);p.click('compare-copy');const state=p.ui.getComparisonState(),second=state.activeId,raw=JSON.parse(store.getItem('sunbreak-forge-damage-v1'));raw.comparison.cases.find(r=>r.id===second).context={...raw.comparison.cases.find(r=>r.id===second).context,bloodAwakening:2,frost:3,burst:'full',maxMight:true,coalescence:true,fullHealth:false,redHealth:'high',frenzy:'overcome',weaponBuff:true,elementReload:true};store.setItem('sunbreak-forge-damage-v1',JSON.stringify(raw));const fresh=page(store),html=comparisonRow(fresh,second);assert(!/气血觉醒|寒气|连击|精神抖擞|因祸得福|武器增益|属性强化装填/.test(html));assert(!/红血/.test(html));assert.match(html,/狂龙 克服/);assert.equal(fresh.ui.getResult().panel.affinity,15);assert.equal(fresh.ui.getState().context.redHealth,'high');
+ const baseline=fresh.ui.getResult().panel;
+ const level=(id,value)=>fresh.root.change({target:{dataset:{damageSkill:String(id)},value:String(value)}});
+ level(233,3);assert.match(comparisonRow(fresh,second),/奋斗（红血≥60%）/);assert(fresh.ui.getResult().panel.element>baseline.element);assert(fresh.ui.getResult().panel.affinity>baseline.affinity);
+ level(233,0);assert(!/红血|奋斗/.test(comparisonRow(fresh,second)));assert.equal(fresh.ui.getResult().panel.element,baseline.element);assert.equal(fresh.ui.getResult().panel.affinity,baseline.affinity);assert.equal(fresh.ui.getState().context.redHealth,'high');
+ level(3,1);assert.match(comparisonRow(fresh,second),/怨恨（有红血）/);assert(!/60%|奋斗/.test(comparisonRow(fresh,second)));assert(fresh.ui.getResult().panel.attack>baseline.attack);
+ let picker=fresh.root.innerHTML.match(/<select data-damage-field="redHealth"[\s\S]*?<\/select>/)[0];assert.match(picker,/有红血/);assert(!/60%/.test(picker));
+ fresh.change('redHealth','low');assert.equal(fresh.ui.getState().context.redHealth,'low');assert.match(comparisonRow(fresh,second),/怨恨（有红血）/);
+ level(3,0);level(225,2);assert(!/红血|怨恨|奋斗/.test(comparisonRow(fresh,second)));assert.equal(fresh.ui.getState().context.redHealth,'low');
+ level(233,3);assert.match(comparisonRow(fresh,second),/奋斗（红血＜60%）/);const again=page(store);assert.equal(again.ui.getState().context.redHealth,'low');assert.match(comparisonRow(again,second),/奋斗（红血＜60%）/);
+ again.change('redHealth','none');assert(!/红血|奋斗/.test(comparisonRow(again,second)));
 });
 test('复制兼容轻弩状态显示实际增益和跳过原因，刷新后各方案保留各自有效状态',()=>{
  const store=browserStore(),p=page(store);p.click('current');p.change('motionId','ammo:light_bowgun:Normal1');p.click('compare-copy');const raw=JSON.parse(store.getItem('sunbreak-forge-damage-v1')),first=raw.comparison.cases[0],second=raw.comparison.cases[1];

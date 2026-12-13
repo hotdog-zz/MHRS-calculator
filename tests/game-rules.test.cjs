@@ -44,11 +44,16 @@ test('普通耐性同属性抵消不能保留记录；不同属性同cost稳定�
  assert.throws(()=>evaluate([atom(89,{value:-1,valueIndex:0}),atom(94)],false),/同类别同属性.*合计为0/);
  assert.doesNotThrow(()=>evaluate([atom(89,{value:-1,valueIndex:0}),atom(104)],false));
 });
-function ownedCase(atoms){const f=fixture(),raw=structuredClone(f.raw),row=raw.items.find(r=>r.box==='equipment'&&r.item.IdType===2);row.item.IdVal=M.equipmentToGame('Head:502');row.item.CustomEnable=true;row.item.CustomBuildup=M.encodeAtoms(D,D.armors.find(a=>a.id==='Head:502'),atoms);row.fingerprint=I.fingerprint(row.item);const stock=I.parse(D,raw),head=stock.byKey.get(row.box+':'+row.index);return {f,stock,head};}
+function ownedCase(atoms,id='Head:502'){const f=fixture(),raw=structuredClone(f.raw),row=raw.items.find(r=>r.box==='equipment'&&r.item.IdType===2);row.item.IdVal=M.equipmentToGame(id);row.item.CustomEnable=true;row.item.CustomBuildup=M.encodeAtoms(D,D.armors.find(a=>a.id===id),atoms);row.fingerprint=I.fingerprint(row.item);const stock=I.parse(D,raw),head=stock.byKey.get(row.box+':'+row.index);return {f,stock,head};}
 test('库存支持类别15且与普通耐性分别计算，真实特化零cost记录不被当作普通抽选剔除',()=>{
  const {head}=ownedCase([atom(149,{skillId:200}),{atomId:91,value:-7,valueIndex:0,count:1},atom(146,{skillId:10}),atom(76,{value:12,valueIndex:2}),atom(69)]);
  assert.equal(head.usable,true,head.error);assert.equal(head.armor.finalResistances.fire,head.base.resistances.fire-7);assert.equal(head.armor.records,5);
- const zero=ownedCase([{atomId:91,value:-7,valueIndex:0,count:1},atom(94,{value:2,valueIndex:1,count:3}),atom(94,{count:1})]).head;
+ const rows=[{atomId:91,value:-7,valueIndex:0,count:1},atom(94,{value:2,valueIndex:1,count:3}),atom(94,{count:1})];
+ // Blood Rite is the only native skill on Head:502. Its third draw must
+ // introduce a foreign skill, which cannot later be deleted.
+ const impossible=ownedCase(rows).head;
+ assert.equal(impossible.usable,false);assert.match(impossible.error,/无法按技能特化/);
+ const zero=ownedCase(rows,'Leg:502').head;
  assert.equal(zero.usable,true,zero.error);assert.equal(zero.armor.finalResistances.fire,zero.base.resistances.fire);assert.equal(zero.armor.records,5);
 });
 test('溢出库存的已有方案导出、可移植截图方案与恢复均不丢记录',async()=>{

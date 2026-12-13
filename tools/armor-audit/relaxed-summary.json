@@ -1,0 +1,248 @@
+{
+  "input": 978,
+  "comparison": {
+    "unreachable -> unreachable": 748,
+    "reachable -> reachable": 230
+  },
+  "unique": {
+    "unreachable": 719,
+    "reachable": 230
+  },
+  "totals": {
+    "states": 4004096,
+    "ordinaryAndFixedEdges": 153383823,
+    "mandatoryEdges": 313795877
+  },
+  "groups": [
+    {
+      "armor": "Arm:405",
+      "mode": "slots",
+      "states": 47131,
+      "edges": 2225211,
+      "mandatoryEdges": 4751788,
+      "hits": 10,
+      "queries": 176,
+      "exhausted": true
+    },
+    {
+      "armor": "Leg:405",
+      "mode": "slots",
+      "states": 45226,
+      "edges": 2086490,
+      "mandatoryEdges": 4370077,
+      "hits": 10,
+      "queries": 40,
+      "exhausted": true
+    },
+    {
+      "armor": "Head:430",
+      "mode": "slots",
+      "states": 126233,
+      "edges": 5055856,
+      "mandatoryEdges": 10585310,
+      "hits": 10,
+      "queries": 182,
+      "exhausted": true
+    },
+    {
+      "armor": "Chest:500",
+      "mode": "slots",
+      "states": 42791,
+      "edges": 2001720,
+      "mandatoryEdges": 4247773,
+      "hits": 10,
+      "queries": 40,
+      "exhausted": true
+    },
+    {
+      "armor": "Arm:500",
+      "mode": "slots",
+      "states": 45226,
+      "edges": 2086490,
+      "mandatoryEdges": 4370077,
+      "hits": 10,
+      "queries": 40,
+      "exhausted": true
+    },
+    {
+      "armor": "Chest:502",
+      "mode": "slots",
+      "states": 45226,
+      "edges": 2086490,
+      "mandatoryEdges": 4370077,
+      "hits": 10,
+      "queries": 40,
+      "exhausted": true
+    },
+    {
+      "armor": "Arm:502",
+      "mode": "slots",
+      "states": 42791,
+      "edges": 2001720,
+      "mandatoryEdges": 4247773,
+      "hits": 10,
+      "queries": 40,
+      "exhausted": true
+    },
+    {
+      "armor": "Waist:374",
+      "mode": "slots",
+      "states": 159310,
+      "edges": 5641840,
+      "mandatoryEdges": 11299353,
+      "hits": 10,
+      "queries": 12,
+      "exhausted": true
+    },
+    {
+      "armor": "Leg:500",
+      "mode": "slots",
+      "states": 101078,
+      "edges": 3811667,
+      "mandatoryEdges": 7788296,
+      "hits": 10,
+      "queries": 12,
+      "exhausted": true
+    },
+    {
+      "armor": "Head:502",
+      "mode": "slots",
+      "states": 86851,
+      "edges": 3122342,
+      "mandatoryEdges": 6116039,
+      "hits": 10,
+      "queries": 12,
+      "exhausted": true
+    },
+    {
+      "armor": "Leg:502",
+      "mode": "slots",
+      "states": 120544,
+      "edges": 4728612,
+      "mandatoryEdges": 9906265,
+      "hits": 10,
+      "queries": 12,
+      "exhausted": true
+    },
+    {
+      "armor": "Arm:405",
+      "mode": "skills",
+      "states": 298523,
+      "edges": 11937402,
+      "mandatoryEdges": 25467690,
+      "hits": 10,
+      "queries": 66,
+      "exhausted": true
+    },
+    {
+      "armor": "Leg:405",
+      "mode": "skills",
+      "states": 290698,
+      "edges": 11401532,
+      "mandatoryEdges": 23991305,
+      "hits": 10,
+      "queries": 13,
+      "exhausted": true
+    },
+    {
+      "armor": "Head:460",
+      "mode": "skills",
+      "states": 173867,
+      "edges": 5893736,
+      "mandatoryEdges": 11061320,
+      "hits": 10,
+      "queries": 13,
+      "exhausted": true
+    },
+    {
+      "armor": "Chest:500",
+      "mode": "skills",
+      "states": 286288,
+      "edges": 11231372,
+      "mandatoryEdges": 23664330,
+      "hits": 10,
+      "queries": 15,
+      "exhausted": true
+    },
+    {
+      "armor": "Arm:500",
+      "mode": "skills",
+      "states": 290698,
+      "edges": 11401532,
+      "mandatoryEdges": 23991305,
+      "hits": 10,
+      "queries": 13,
+      "exhausted": true
+    },
+    {
+      "armor": "Waist:500",
+      "mode": "skills",
+      "states": 173867,
+      "edges": 5894571,
+      "mandatoryEdges": 11061845,
+      "hits": 10,
+      "queries": 13,
+      "exhausted": true
+    },
+    {
+      "armor": "Leg:500",
+      "mode": "skills",
+      "states": 289183,
+      "edges": 11427542,
+      "mandatoryEdges": 24194895,
+      "hits": 10,
+      "queries": 121,
+      "exhausted": true
+    },
+    {
+      "armor": "Head:502",
+      "mode": "skills",
+      "states": 173867,
+      "edges": 5893736,
+      "mandatoryEdges": 11061320,
+      "hits": 10,
+      "queries": 66,
+      "exhausted": true
+    },
+    {
+      "armor": "Chest:502",
+      "mode": "skills",
+      "states": 290698,
+      "edges": 11401532,
+      "mandatoryEdges": 23991305,
+      "hits": 10,
+      "queries": 13,
+      "exhausted": true
+    },
+    {
+      "armor": "Arm:502",
+      "mode": "skills",
+      "states": 286288,
+      "edges": 11231372,
+      "mandatoryEdges": 23664330,
+      "hits": 10,
+      "queries": 15,
+      "exhausted": true
+    },
+    {
+      "armor": "Waist:374",
+      "mode": "skills",
+      "states": 359990,
+      "edges": 13004853,
+      "mandatoryEdges": 25243856,
+      "hits": 10,
+      "queries": 12,
+      "exhausted": true
+    },
+    {
+      "armor": "Head:414",
+      "mode": "skills",
+      "states": 227722,
+      "edges": 7816205,
+      "mandatoryEdges": 14349548,
+      "hits": 10,
+      "queries": 12,
+      "exhausted": true
+    }
+  ]
+}

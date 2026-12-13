@@ -97,7 +97,7 @@ function create({data,catalog,element,bridge={}}){
   html+='<p class="damage-note">多段招式自带完整命中序列；统计按所选斩味计算，未自动模拟磨刀与斩味随机消耗。</p></div></section>';
   html+='<section class="damage-card" data-damage-fragment="conditions"><h2>技能发动条件</h2>'+select('scroll','当前切换之书',[['red','朱之书'],['blue','苍之书']]);
   const n=id=>loadout.skills[id]||0;
-  if(n(2))html+=check('fullHealth','无伤：体力全满');if(n(3)||n(233)||n(225))html+=select('redHealth','体力红色槽',[['none','无红血'],['low','有红血，低于60%'],['high','红血达到60%']]);
+  if(n(2))html+=check('fullHealth','无伤：体力全满');if(n(3)||n(233)||n(225))html+=select('redHealth','体力红色槽',n(233)?[['none','无红血'],['low','有红血，低于60%'],['high','红血达到60%']]:[['none','无红血'],['low','有红血']],n(233)?c.redHealth:c.redHealth==='none'?'none':'low');
   html+=select('frenzy',n(205)?'狂龙症【蚀】':'狂龙病毒（怪物施加）',[['off','未发动／未克服'],['infected','感染中'],['overcome','已克服']]);
   if(w.negativeAffinity<0)html+='<p class="damage-note">特殊双会心：原生正会心 '+w.affinity+'%、负会心 '+(-w.negativeAffinity)+'%。未克服先判负会心；克服后负侧转正，再加'+(n(205)?[20,25,25][n(205)-1]:15)+'%克服加成。下方实际概率包含弱点特效等；P＝0 时全部普通命中。</p>';
   if(n(219))html+=select('burst','连击',[['off','未发动'],['opening','已发动 · 未满5次'],['full','已满5次命中'],['build','从零开始逐击叠层']]);
@@ -247,7 +247,10 @@ function create({data,catalog,element,bridge={}}){
  function conditionText(raw,loadout){
   const context=F.activeConditions(loadout,raw);
   const tags=[context.scroll==='blue'?'苍之书':'朱之书'];
-  if(context.redHealth!=='none')tags.push(context.redHealth==='high'?'红血≥60%':'红血＜60%');
+  if(context.redHealth!=='none'){
+   if(loadout.skills[233])tags.push('奋斗（'+(context.redHealth==='high'?'红血≥60%':'红血＜60%')+'）');
+   if(loadout.skills[3])tags.push('怨恨（有红血）');
+  }
   if(context.burst!=='off')tags.push('连击 '+({opening:'初段',full:'满层',build:'逐击叠层'}[context.burst]||context.burst));
   if(context.frenzy!=='off')tags.push('狂龙 '+(context.frenzy==='overcome'?'克服':'感染'));
   if(context.bloodAwakening)tags.push('气血觉醒阶段'+context.bloodAwakening);

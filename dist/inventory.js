@@ -26,22 +26,28 @@ function fingerprint(raw){
 }
 function reference(entry){return {box:entry.box,index:entry.index,inventoryIndex:entry.item.InventoryIndex,idType:entry.item.IdType,idVal:entry.item.IdVal,fingerprint:entry.fingerprint};}
 function entryKey(box,index){return box+':'+index;}
-function decodeArmor(data,base,item){
- const levels=Object.fromEntries(base.skills.map(s=>[s.skill_id,s.level])),atoms=[],res={...base.resistances};let points=0,defense=base.defense,cost=0,skillAdds=0,skillAddCost=0,slotAdds=0;
+// Inventory and portable presets are independent of the planner's relaxed
+// switch, skill preferences and per-piece limits. Preserve original tie order.
+function verifyExisting(data,base,atoms,augmentMode){
+ const verified=E.evaluateArmor(data,{options:{augment:true,deleteSkills:true,defenseFallback:true}},{id:base.id,atoms,augmentMode});
+ return {...verified,atoms,fallback:null,owned:true};
+}
+function decodeArmor(data,base,item,augmentMode){
+ const atoms=[];
  if(item.CustomEnable)for(const t of item.CustomBuildup){
-  if(!t.Id)continue;const raw=data.atoms.find(a=>a.pool===base.pool&&a.id===t.Id),v=raw?.values.find(v=>v.value_index===t.ValueIndex);check(raw&&v,'无法识别既有炼化词条 '+t.Id+'／'+t.ValueIndex);
-  const atom={atomId:t.Id,value:v.value,valueIndex:t.ValueIndex,count:1};cost+=raw.cost;
-  if(raw.category===20){const id=M.skillFromGame(t.SkillId);check(data.skills.some(s=>s.id===id),'既有炼化技能未知');atom.skillId=id;levels[id]=(levels[id]||0)+v.value;if(v.value>0){skillAdds+=v.value;skillAddCost+=Math.max(0,raw.cost);}}
-  else if(raw.category===19){check(Number.isInteger(v.value)&&v.value>=0,'既有孔位增长无效');points+=v.value;slotAdds++;}
-  else if(raw.category===13){atom.attribute='defense';defense+=v.value;}
-  else if(raw.category===14||raw.category===15){atom.attribute=['fire','water','thunder','ice','dragon'][Math.floor((raw.id-89)/10)];check(atom.attribute,'耐性词条未知');res[atom.attribute]+=v.value;}
-  else throw new Error('暂不能计算既有词条类型 '+raw.category);
+  if(!t.Id)continue;
+  const raw=data.atoms.find(a=>a.pool===base.pool&&a.id===t.Id),v=raw?.values.find(v=>v.value_index===t.ValueIndex);
+  check(raw&&v,'无法识别既有炼化词条 '+t.Id+'／'+t.ValueIndex);
+  const atom={atomId:t.Id,value:v.value,valueIndex:t.ValueIndex,count:1};
+  if(raw.category===20)atom.skillId=M.skillFromGame(t.SkillId);
+  else {
+   check(!t.SkillId,'非技能词条不能携带技能ID');
+   if(raw.category===13)atom.attribute='defense';
+   if([14,15].includes(raw.category))atom.attribute=['fire','water','thunder','ice','dragon'][Math.floor((raw.id-89)/10)];
+  }
   atoms.push(atom);
  }
- check(Number.isInteger(points)&&points>=0,'既有孔位强化无效');
- for(const [id,n] of Object.entries(levels))check(n>=0&&n<=(data.skills.find(s=>s.id===+id)?.max??-1),'既有技能等级无效');
- check(defense>=0,'既有防御无效');
- return {...base,atoms,levels,slots:E.upgradeSlots(base.slots,points),cost,records:atoms.length,finalDefense:defense,finalResistances:res,skillAdds,skillAddCost,slotAdds,additions:skillAdds+slotAdds,fallback:null,owned:true};
+ return verifyExisting(data,base,atoms,augmentMode);
 }
 function decodeCharm(data,item,key){
  const skills=item.TalismanSkillIdList.flatMap((id,i)=>id&&item.TalismanSkillLvList[i]?[{skill_id:M.skillFromGame(id),level:item.TalismanSkillLvList[i]}]:[]);
@@ -91,9 +97,12 @@ function validateQuery(data,stock,request){
  check(data.weapons.some(w=>w.id===request.weaponId),'武器无效');check(request.skills?.length,'请至少选择一个目标技能');const ids=new Set();for(const r of request.skills){const s=data.skills.find(s=>s.id===r.id);check(s&&!ids.has(r.id)&&Number.isInteger(r.level)&&r.level>=1&&r.level<=s.max,'目标技能无效');ids.add(r.id);}
  return weapon;
 }
+function matchesFixedMode(fixed,armor){
+ return !fixed?.augmentMode||fixed.augmentMode==='auto'||!armor.records||armor.compatibleModes.includes(fixed.augmentMode);
+}
 function prepare(data,stock,request){
  const weapon=validateQuery(data,stock,request),o=request.options||{};let entries=stock.entries.filter(e=>e.kind==='armor'&&e.usable);
- entries=entries.filter(e=>{const fixed=o.fixedArmors?.[e.base.part],key=request.ownedArmorKeys?.[e.base.part];return (!fixed||fixed.id===e.base.id)&&(!fixed?.atoms||E.atomSignature(fixed.atoms)===E.atomSignature(e.armor.atoms))&&(!key||key===e.key);});
+ entries=entries.filter(e=>{const fixed=o.fixedArmors?.[e.base.part],key=request.ownedArmorKeys?.[e.base.part];return matchesFixedMode(fixed,e.armor)&&(!fixed||fixed.id===e.base.id)&&(!fixed?.atoms||E.atomSignature(fixed.atoms)===E.atomSignature(e.armor.atoms))&&(!key||key===e.key);});
  for(const part of E.PARTS)check(entries.some(e=>e.base.part===part),'库存没有符合条件的'+E.PART_NAMES[part]+'；请检查固定条件和可用条目');
  let charms=stock.entries.filter(e=>e.kind==='charm'&&e.usable&&(!request.ownedCharmKey||request.ownedCharmKey===e.key)).map(e=>e.charm);
  if(o.fixedCharm)charms=charms.filter(c=>JSON.stringify(c.skills)===JSON.stringify(o.fixedCharm.skills)&&JSON.stringify(c.slots)===JSON.stringify(o.fixedCharm.slots));
@@ -107,8 +116,9 @@ function prepare(data,stock,request){
 function validateResult(data,stock,request,result){
  const weapon=validateQuery(data,stock,request);check(result.owned?.version===1&&result.owned?.inventoryId===stock.id,'结果缺少对应库存索引');check(resolve(stock,result.owned.weapon).key===weapon.key,'已有武器引用被替换');check(result.weaponId===weapon.base.id,'结果武器不匹配');
  const pieces=[],armors=[],totals={},add=(id,n)=>totals[id]=(totals[id]||0)+n;
- for(const part of E.PARTS){const entry=resolve(stock,result.owned.armors?.[part]);check(entry.kind==='armor'&&entry.base.part===part&&entry.usable,'库存防具部位不符');const fixed=request.options?.fixedArmors?.[part];check(!fixed||fixed.id===entry.base.id,'固定防具被替换');check(!fixed?.atoms||E.atomSignature(fixed.atoms)===E.atomSignature(entry.armor.atoms),'固定炼化被替换');check(!request.ownedArmorKeys?.[part]||request.ownedArmorKeys[part]===entry.key,'指定库存防具被替换');
-  const p={...clone(entry.armor),ownedRef:reference(entry)};check(!(request.options?.sex==='MaleOnly'&&p.sex==='FemaleOnly')&&!(request.options?.sex==='FemaleOnly'&&p.sex==='MaleOnly'),'库存防具性别不符');check(request.options?.rank!=='Master'||p.rank==='Master','库存防具位阶不符');pieces.push(p);armors.push({id:p.id,atoms:p.atoms});for(const [id,n] of Object.entries(p.levels))add(+id,n);
+ for(const part of E.PARTS){const entry=resolve(stock,result.owned.armors?.[part]);check(entry.kind==='armor'&&entry.base.part===part&&entry.usable,'库存防具部位不符');const fixed=request.options?.fixedArmors?.[part];check(!fixed||fixed.id===entry.base.id,'固定防具被替换');check(matchesFixedMode(fixed,entry.armor),'已指定其他炼化方式');check(!fixed?.atoms||E.atomSignature(fixed.atoms)===E.atomSignature(entry.armor.atoms),'固定炼化被替换');check(!request.ownedArmorKeys?.[part]||request.ownedArmorKeys[part]===entry.key,'指定库存防具被替换');
+  check(fingerprint(entry.item)===entry.fingerprint,'库存防具内容已变化，请重新导入');
+  const p={...decodeArmor(data,entry.base,entry.item,fixed?.augmentMode),ownedRef:reference(entry)};check(!(request.options?.sex==='MaleOnly'&&p.sex==='FemaleOnly')&&!(request.options?.sex==='FemaleOnly'&&p.sex==='MaleOnly'),'库存防具性别不符');check(request.options?.rank!=='Master'||p.rank==='Master','库存防具位阶不符');pieces.push(p);armors.push({id:p.id,...(p.augmentMode&&p.augmentMode!=='auto'?{augmentMode:p.augmentMode}:{}),atoms:p.atoms});for(const [id,n] of Object.entries(p.levels))add(+id,n);
  }
  let charm;
  if(result.owned.charm?.empty){check(request.options?.noCharm,'未允许空护石');charm={id:'none',name:'不使用护石',empty:true,skills:[],slots:[]};}
@@ -119,12 +129,24 @@ function validateResult(data,stock,request,result){
  for(const s of request.skills)check((totals[s.id]||0)>=s.level,'库存方案未满足目标技能');
  const placement=E.packDecorations([{id:weapon.base.id,slots:weapon.base.slots},...pieces.map(p=>({id:p.id,slots:p.slots})),{id:'charm',slots:charm.slots}],decorations.map(v=>({d:data.decorations.find(d=>d.id===v.id),count:v.count})));
  const owned={version:1,inventoryId:stock.id,weapon:reference(weapon),armors:Object.fromEntries(pieces.map(p=>[p.part,p.ownedRef])),charm:charm.empty?{empty:true}:reference(stock.byKey.get(charm.ownedKey))};
- return {...result,...E.equipmentStats(data,{weaponId:weapon.base.id,pieces},request.weaponConfig?{...request,options:{...request.options,ownedOnly:false},weaponConfig:{...request.weaponConfig,augment:W.fromItem(data,weapon.base.id,weapon.item)}}:undefined),owned,...(request.weaponConfig?{weaponConfig:{...request.weaponConfig,augment:W.fromItem(data,weapon.base.id,weapon.item)}}:{}),weaponId:weapon.base.id,armors,pieces,charm,decorations,totals,placement,defense:E.HUNTER_DEFENSE+weapon.base.defense+pieces.reduce((n,p)=>n+p.finalDefense,0),records:pieces.reduce((n,p)=>n+p.records,0),skillAdds:pieces.reduce((n,p)=>n+p.skillAdds,0),skillAddCost:pieces.reduce((n,p)=>n+p.skillAddCost,0),slotAdds:pieces.reduce((n,p)=>n+p.slotAdds,0),additions:pieces.reduce((n,p)=>n+p.additions,0),decoCount:decorations.reduce((n,d)=>n+d.count,0),unusedSlots:placement.filter(p=>!p.decorationId).map(p=>p.level),verified:true,stormsoulConservative:(totals[110]||0)>=4};
+ return {...result,...E.equipmentStats(data,{weaponId:weapon.base.id,pieces},request.weaponConfig?{...request,options:{...request.options,ownedOnly:false},weaponConfig:{...request.weaponConfig,augment:W.fromItem(data,weapon.base.id,weapon.item)}}:undefined),owned,...(request.weaponConfig?{weaponConfig:{...request.weaponConfig,augment:W.fromItem(data,weapon.base.id,weapon.item)}}:{}),weaponId:weapon.base.id,armors,pieces,charm,decorations,totals,placement,defense:E.HUNTER_DEFENSE+weapon.base.defense+pieces.reduce((n,p)=>n+p.finalDefense,0),records:pieces.reduce((n,p)=>n+p.records,0),skillAdds:pieces.reduce((n,p)=>n+p.skillAdds,0),skillAddCost:pieces.reduce((n,p)=>n+p.skillAddCost,0),slotAdds:pieces.reduce((n,p)=>n+p.slotAdds,0),additions:pieces.reduce((n,p)=>n+p.additions,0),decoCount:decorations.reduce((n,d)=>n+d.count,0),unusedSlots:placement.filter(p=>!p.decorationId).map(p=>p.level),verified:pieces.every(p=>p.reachability?.status!=='unknown'),stormsoulConservative:(totals[110]||0)>=4};
 }
 async function search(data,request,highs,progress=()=>{},execution={},raw){
  const stock=raw?.byKey?raw:parse(data,raw),p=prepare(data,stock,request);
  const convert=r=>{const owned={version:1,inventoryId:stock.id,weapon:reference(p.weapon),armors:Object.fromEntries(r.pieces.map(a=>{const e=stock.byKey.get(a.id);return [e.base.part,reference(e)];})),charm:r.charm.empty?{empty:true}:reference(stock.byKey.get(r.charm.ownedKey))};return validateResult(data,stock,request,{weaponId:request.weaponId,owned,decorations:r.decorations});};
- const result=await E.search(p.data,p.request,highs,m=>progress(m.phase==='result'?{...m,result:convert(m.result)}:m),{...execution,charms:p.charms});return {...result,results:result.results.map(convert),owned:true};
+ // Workers share the original inventory references. Verify the fingerprint
+ // before translating them back to identities in this worker's projection.
+ const exchange=execution.exchange&& (async()=>{
+  const rows=[];
+  for(const candidate of await execution.exchange()){
+   try{
+    const v=validateResult(data,stock,request,candidate);
+    if(v.verified)rows.push({weaponId:v.weaponId,armors:E.PARTS.map(part=>({id:resolve(stock,v.owned.armors[part]).key,atoms:[]})),charm:v.charm,decorations:v.decorations});
+   }catch{}
+  }
+  return rows;
+ });
+ const result=await E.search(p.data,p.request,highs,m=>progress(m.phase==='result'?{...m,result:convert(m.result)}:m),{...execution,exchange,charms:p.charms});return {...result,results:result.results.map(convert),owned:true};
 }
 function exportPlan(data,stock,template,result,request,{index=1,now=Date.now(),name}={}){
  const r=validateResult(data,stock,request,result);check(template,'请先导入同武器类型的普通Mod模板，以保留替换技');const mod=M.parse(data,template),weapon=resolve(stock,r.owned.weapon),source=data.weapons.find(w=>M.equipmentToGame(w.id)===mod.inventoryList[0].IdVal);check(source.type===weapon.base.type,'请导入同武器类型的Mod模板');
@@ -135,7 +157,7 @@ function exportPlan(data,stock,template,result,request,{index=1,now=Date.now(),n
  const displayName=name===undefined?((mod.mySetInfo.Name||'').trim()||'已有装备配装').slice(0,70):String(name).trim();check(displayName&&displayName.length<=70,'名称需要1至70个字符');
  const c=request.weaponConfig,weaponSettings=c&&(c.bowgun!==-1||c.insectKey)?{...(c.bowgun!==-1?{bowgunCustomizeType:c.bowgun}:{}),...(c.insectKey?{chooseInsect:true}:{})}:null;
  const mySetInfo={...clone(mod.mySetInfo),Name:displayName,IsUsing:true},explicitSwitchSkills=W.applyToMySet(data,request,mySetInfo);
- const weaponType=mod.uiInfo.weaponType,payload={application:PLAN,version:1,forgeVersion:'0.9.8',inventoryId:stock.id,...(explicitSwitchSkills?{switchSkillsVersion:1}:{}),references,insect,...(weaponSettings?{weaponSettings}:{}),slotDecorations,mySetInfo,weaponInfo:{idVal:weapon.item.IdVal,name:weapon.base.name,type:weaponType},displayName};
+ const weaponType=mod.uiInfo.weaponType,payload={application:PLAN,version:1,forgeVersion:'0.9.15',inventoryId:stock.id,...(explicitSwitchSkills?{switchSkillsVersion:1}:{}),references,insect,...(weaponSettings?{weaponSettings}:{}),slotDecorations,mySetInfo,weaponInfo:{idVal:weapon.item.IdVal,name:weapon.base.name,type:weaponType},displayName};
  return {payload,filename:'owned_'+integer(index,'配装栏位',1,224)+'_'+M.base62(Math.floor(now/1000))+'.json',directory:'reframework/data/EquipmentLoadouts/OwnedPlans/'+weaponType+'/'};
 }
 // Portable presets describe equipment values without requiring any inventory identity.
@@ -147,7 +169,10 @@ function validatePreset(data,request,result){
   E.validateArmorSelection(data,request,row);check(Array.isArray(row.atoms)&&row.atoms.length<=7,'预设炼化记录无效');let records=0;
   for(const a of row.atoms){integer(a.atomId,'炼化ID',1);integer(a.count,'炼化数量',1,7);check(Number.isSafeInteger(a.value),'炼化数值无效');records+=a.count;const raw=data.atoms.find(x=>x.pool===base.pool&&x.id===a.atomId);check(raw,'未知炼化词条');if(raw.category===20)check(data.skills.some(s=>s.id===a.skillId),'未知炼化技能');else check(a.skillId==null,'非技能词条不应包含技能ID');}
   check(records<=7,'预设炼化超过七条');const fixed=request.options?.fixedArmors?.[part];check(!fixed||fixed.id===row.id,'预设固定防具不匹配');check(!fixed?.atoms||E.atomSignature(fixed.atoms)===E.atomSignature(row.atoms),'预设固定炼化不匹配');
-  const item=M.cleanItem({IdType:2,IdVal:M.equipmentToGame(base.id),CustomEnable:records>0,CustomBuildup:M.encodeAtoms(data,base,row.atoms)}),piece={...decodeArmor(data,base,item),owned:false,preset:true};pieces.push(piece);for(const [id,n] of Object.entries(piece.levels))add(+id,n);
+  const mode=row.augmentMode??fixed?.augmentMode??'auto';
+  const validated=verifyExisting(data,base,row.atoms,mode);
+  check(!records||!fixed?.augmentMode||fixed.augmentMode==='auto'||validated.compatibleModes.includes(fixed.augmentMode),'预设炼化方式与固定条件不符');
+  const item=M.cleanItem({IdType:2,IdVal:M.equipmentToGame(base.id),CustomEnable:records>0,CustomBuildup:M.encodeAtoms(data,base,row.atoms)}),piece={...decodeArmor(data,base,item,mode),owned:false,preset:true};pieces.push(piece);for(const [id,n] of Object.entries(piece.levels))add(+id,n);
  }
  let charm;if(result.charm?.empty){check(request.options?.noCharm,'预设未允许空护石');charm={id:'none',name:'不使用护石',empty:true,skills:[],slots:[]};}
  else{check(!request.options?.noCharm,'预设不应使用护石');const c=result.charm;check(c&&Array.isArray(c.skills)&&Array.isArray(c.slots),'预设护石无效');charm=c.fixed?{...clone(data.fixedCharms.find(f=>f.id===c.id)||{}),fixed:true}:{id:'shared',name:c.name||'护石',method:c.method,skills:c.skills.map(s=>({skill_id:s.skill_id,level:s.level})),slots:[...c.slots]};E.validateCharm(data,charm);if(charm.fixed)charm.name=charm.name_zh;}
@@ -156,13 +181,13 @@ function validatePreset(data,request,result){
  check(Array.isArray(result.decorations),'预设珠子列表无效');const used=new Set(),decorations=result.decorations.map(row=>{const d=data.decorations.find(d=>d.id===row.id);check(d&&!used.has(row.id),'珠子未知或重复');used.add(row.id);integer(row.count,'珠子数量',1,21);for(const s of d.skills)add(s.skill_id,s.level*row.count);return {id:row.id,count:row.count};});
  for(const s of request.skills)check((totals[s.id]||0)>=s.level,'预设未满足目标技能');
  const placement=E.packDecorations([{id:weapon.id,slots:weapon.slots},...pieces.map(p=>({id:p.id,slots:p.slots})),{id:'charm',slots:charm.slots}],decorations.map(v=>({d:data.decorations.find(d=>d.id===v.id),count:v.count})));
- return {...E.equipmentStats(data,{weaponId:weapon.id,pieces},request),weaponId:weapon.id,armors:pieces.map(p=>({id:p.id,atoms:p.atoms})),pieces,charm,decorations,totals,placement,defense:E.HUNTER_DEFENSE+(weapon.defense||0)+pieces.reduce((n,p)=>n+p.finalDefense,0),records:pieces.reduce((n,p)=>n+p.records,0),skillAdds:pieces.reduce((n,p)=>n+p.skillAdds,0),skillAddCost:pieces.reduce((n,p)=>n+p.skillAddCost,0),slotAdds:pieces.reduce((n,p)=>n+p.slotAdds,0),additions:pieces.reduce((n,p)=>n+p.additions,0),decoCount:decorations.reduce((n,d)=>n+d.count,0),unusedSlots:placement.filter(p=>!p.decorationId).map(p=>p.level),verified:true,presetEquipment:true,stormsoulConservative:(totals[110]||0)>=4};
+ return {...E.equipmentStats(data,{weaponId:weapon.id,pieces},request),weaponId:weapon.id,armors:pieces.map(p=>({id:p.id,...(p.augmentMode&&p.augmentMode!=='auto'?{augmentMode:p.augmentMode}:{}),atoms:p.atoms})),pieces,charm,decorations,totals,placement,defense:E.HUNTER_DEFENSE+(weapon.defense||0)+pieces.reduce((n,p)=>n+p.finalDefense,0),records:pieces.reduce((n,p)=>n+p.records,0),skillAdds:pieces.reduce((n,p)=>n+p.skillAdds,0),skillAddCost:pieces.reduce((n,p)=>n+p.skillAddCost,0),slotAdds:pieces.reduce((n,p)=>n+p.slotAdds,0),additions:pieces.reduce((n,p)=>n+p.additions,0),decoCount:decorations.reduce((n,d)=>n+d.count,0),unusedSlots:placement.filter(p=>!p.decorationId).map(p=>p.level),verified:pieces.every(p=>p.reachability?.status!=='unknown'),presetEquipment:true,stormsoulConservative:(totals[110]||0)>=4};
 }
 function shareable(data,request,result){
- const q=C.normalize(data,{...request,options:{...request.options,ownedOnly:false,presetEquipment:true,augment:true,deleteSkills:true,defenseFallback:false,fixedArmors:{},fixedCharm:undefined,augmentLimits:{},noCharm:!!result.charm?.empty}});
+ const q=C.normalize(data,{...request,options:{...request.options,ownedOnly:false,presetEquipment:true,augment:true,deleteSkills:true,defenseFallback:true,fixedArmors:{},fixedCharm:undefined,augmentLimits:{},noCharm:!!result.charm?.empty}});
  if(result.weaponConfig&&q.weaponConfig)q.weaponConfig=clone(result.weaponConfig);
  const r=validatePreset(data,q,{weaponId:result.weaponId,armors:result.armors,charm:result.charm,decorations:result.decorations});
- q.options.fixedArmors=Object.fromEntries(r.pieces.map(p=>[p.part,{id:p.id,atoms:clone(p.atoms)}]));if(!r.charm.empty)q.options.fixedCharm=clone(r.charm);
+ q.options.fixedArmors=Object.fromEntries(r.pieces.map(p=>[p.part,{id:p.id,...(p.augmentMode!=='auto'?{augmentMode:p.augmentMode}:{}),atoms:clone(p.atoms)}]));if(!r.charm.empty)q.options.fixedCharm=clone(r.charm);
  return {request:q,result:r};
 }
 function augmentSummary(entry){const n=entry.item.CustomEnable?entry.item.CustomBuildup.filter(a=>a.Id).length:0;return n?'已炼化 '+n+' 条':'无有效炼化';}
@@ -186,5 +211,5 @@ function createStore({indexedDB,localStorage}={}){
  async function action(mode,value){const db=await open();try{return await new Promise((resolve,reject)=>{const tx=db.transaction('snapshots',mode==='load'?'readonly':'readwrite'),store=tx.objectStore('snapshots');let result;if(mode==='load'){const r=store.get('current');r.onsuccess=()=>{result=r.result;};}else if(mode==='save')store.put(value,'current');else store.delete('current');tx.oncomplete=()=>resolve(result);tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);});}finally{db.close();}}
  return {async load(){try{return await action('load');}catch{try{return JSON.parse(localStorage?.getItem(key)||'null');}catch{return null;}}},async save(value){try{await action('save',value);return true;}catch{try{check(localStorage,'无法保存库存');localStorage.setItem(key,JSON.stringify(value));return true;}catch{return false;}}},async clear(){try{await action('clear');}catch{}try{localStorage?.removeItem(key);}catch{}}};
 }
-const api={FORMAT,PLAN,MAX_BYTES,SCALARS,ARRAYS,parse,fingerprint,reference,resolve,entryKey,validateSelection,validateQuery,prepare,validateResult,search,exportPlan,validatePreset,shareable,augmentSummary,sortOptions,sortEntries,createStore};if(typeof module!=='undefined'&&module.exports)module.exports=api;root.ForgeInventory=api;
+const api={matchesFixedMode,FORMAT,PLAN,MAX_BYTES,SCALARS,ARRAYS,parse,fingerprint,reference,resolve,entryKey,validateSelection,validateQuery,prepare,validateResult,search,exportPlan,validatePreset,shareable,augmentSummary,sortOptions,sortEntries,createStore};if(typeof module!=='undefined'&&module.exports)module.exports=api;root.ForgeInventory=api;
 })(globalThis);
