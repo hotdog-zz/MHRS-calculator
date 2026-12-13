@@ -34,18 +34,18 @@ function create(data,makeWorker=browserWorker){
     if(worker===w&&job===active){close();finish({error:'后台复核中断'})}
    };
    const {armors,skills,atoms,augmentationLottery}=data;
-   w.postMessage({id:job.id,request:job.request,piece:job.piece,...(first?{game:{armors,skills,atoms,augmentationLottery}}:{})});
+   w.postMessage({id:job.id,alternatives:job.alternatives,excludeMode:job.excludeMode,request:job.request,piece:job.piece,...(first?{game:{armors,skills,atoms,augmentationLottery}}:{})});
   }catch{close();finish({error:'当前环境无法启动后台复核'})}
  }
- function check(request,piece,progress=()=>{}){
+ function check(request,piece,progress=()=>{},alternatives=false,excludeMode){
   if(stopped)return Promise.resolve({cancelled:true});
   const input={id:piece.id,augmentMode:piece.augmentMode,atoms:piece.atoms};
-  const key=JSON.stringify([request.options,input]);
+  const key=JSON.stringify([request.options,input,alternatives,excludeMode]);
   if(cache.has(key))return cache.get(key);
   let resolve;
   const promise=new Promise(r=>{resolve=r});
   cache.set(key,promise);
-  jobs.push({piece:input,request:{options:request.options},key,id:++serial,progress,resolve});
+  jobs.push({piece:input,alternatives,excludeMode,request:{options:request.options},key,id:++serial,progress,resolve});
   queueMicrotask(next);
   return promise;
  }
@@ -54,7 +54,7 @@ function create(data,makeWorker=browserWorker){
   for(const job of jobs)job.resolve({cancelled:true});
   jobs.length=0;cache.clear();
  }
- return {check,stop};
+ return {check,stop,alternatives:(request,piece,excludeMode)=>check(request,piece,undefined,true,excludeMode)};
 }
 const pending=r=>r.pieces.some(p=>p.reachability?.status==='unknown');
 async function reviewResult(client,request,result,progress){

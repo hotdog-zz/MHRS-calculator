@@ -82,3 +82,15 @@ test('取消过时的后台请求，复核失败保留未判定结果',async()=>
  const candidate={armors:[yes],pieces:[E.evaluateArmor({...D},q,yes)]};
  const out=await R.reviewResult(broken,q,candidate);assert.equal(out.verified,false);broken.stop();
 });
+for(const embedded of [false,true])test((embedded?'单文件':'托管版')+'等效方案在独立线程计算，切换方式需要主动选择',async()=>{
+ const client=R.create(D,()=>workerFactory(embedded));
+ const source={id:'Arm:405',augmentMode:'slots',atoms:[row(139,1)]};
+ try{
+  const a=await client.alternatives(q,source);
+  assert.deepEqual(a.alternatives.items,[]);
+  const b=await client.alternatives(q,{...source,augmentMode:'auto'},'slots');
+  const v=b.alternatives.items[0];
+  assert.equal(v.changes,0);assert.equal(v.reachability.mode,'normal');
+  replay(S.createContext(D,v.id,'normal'),v.reachability,source.atoms);
+ }finally{client.stop()}
+});

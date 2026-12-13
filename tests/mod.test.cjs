@@ -145,12 +145,13 @@ test('页面事件：条件与Mod文件拖入、两种导入、粘贴兼容及�
   Object.defineProperty(el,'innerHTML',{get:()=>markup,set:text=>{markup=text;for(const [,childId] of text.matchAll(/\bid="([^"]+)"/g))if(!elements.has(childId))elements.set(childId,element(childId));if(id==='weaponSelect'||id==='weaponType')el.value=text.match(/<option value="([^"]+)"/)?.[1]||'';}});return el;
  }
  for(const [,id] of html.matchAll(/\bid="([^"]+)"/g))elements.set(id,element(id));
- const ctx={console,ForgeAugmentSim:require('../dist/augment-sim'),ForgeWeaponOptions:require('../dist/weapon-options.js'),ForgeWeaponOptionsUI:{create:()=>({render(){}})},ForgeEngine:E,ForgeInventory:require('../dist/inventory.js'),ForgeConfig:C,ForgeMod:M,ForgeFiles:F,ForgeShare:S,URLSearchParams,TextDecoder,Uint8Array,Blob,location:{hash:''},setTimeout:()=>0,setInterval:()=>0,clearInterval:()=>{},fetch:async()=>({ok:true,json:async()=>data}),navigator:{clipboard:{writeText:async value=>{clipboard=value;}}},localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},URL:{createObjectURL:blob=>{const url='blob:test'+blobs.size;blobs.set(url,blob);return url;},revokeObjectURL:()=>{}},document:{getElementById:id=>elements.get(id)||null,querySelectorAll:()=>[],createElement:()=>({click(){downloads.push({filename:this.download,blob:blobs.get(this.href)});}})}};
+ const ctx={console,ForgeAugmentSim:require('../dist/augment-sim'),ForgeWeaponOptions:require('../dist/weapon-options.js'),ForgeWeaponOptionsUI:{create:()=>({render(){}})},ForgeEngine:E,ForgeInventory:require('../dist/inventory.js'),ForgeConfig:C,ForgeMod:M,ForgeFiles:F,ForgeShare:S,URLSearchParams,TextDecoder,Uint8Array,Blob,location:{hash:''},setTimeout:()=>0,clearTimeout:()=>{},setInterval:()=>0,clearInterval:()=>{},fetch:async()=>({ok:true,json:async()=>data}),navigator:{clipboard:{writeText:async value=>{clipboard=value;}}},localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},URL:{createObjectURL:blob=>{const url='blob:test'+blobs.size;blobs.set(url,blob);return url;},revokeObjectURL:()=>{}},document:{getElementById:id=>elements.get(id)||null,querySelectorAll:()=>[],createElement:()=>({click(){downloads.push({filename:this.download,blob:blobs.get(this.href)});}})}};
  vm.createContext(ctx);vm.runInContext(fs.readFileSync(path.resolve(__dirname,'../dist/app.js'),'utf8'),ctx);await new Promise(resolve=>setImmediate(resolve));
  const getState=()=>JSON.parse(vm.runInContext('JSON.stringify(state)',ctx));
  const review=require('../dist/armor-review'),graph=require('../dist/armor-graph');
  ctx.ForgeArmorReview={...review,create:()=>review.create(data,()=>({
-  terminate(){},postMessage({id,game,request,piece}){queueMicrotask(()=>{
+  terminate(){},postMessage({id,game,request,piece,alternatives,excludeMode}){queueMicrotask(()=>{
+   if(alternatives){this.onmessage({data:{id,alternatives:E.equivalentArmors(game,request,piece,{excludeMode})}});return}
    try{this.onmessage({data:{id,verified:E.evaluateArmor(game,request,piece,false,{enumerate:graph.enumerate})}})}
    catch(e){this.onmessage({data:{id,error:e.message,invalid:e.code==='AUGMENT_UNREACHABLE'}})}
   })}
@@ -168,6 +169,28 @@ test('页面事件：条件与Mod文件拖入、两种导入、粘贴兼容及�
  edit('waist','Waist:374',invalid);
  await new Promise(resolve=>setImmediate(resolve));
  assert.match(elements.get('armorValidation').textContent,/无法按/);assert(elements.get('saveArmor').disabled);
+ // A genuine slot-specialized input with no same-mode route. Never switch modes implicitly.
+ ctx.input={id:'Arm:405',part:'arm',mode:'slots',atoms:[{atomId:139,value:1,count:1}]};
+ vm.runInContext("armorEditor=input;renderArmorEditor()",ctx);
+ elements.get('findEquivalent').onclick();
+ await new Promise(resolve=>setImmediate(resolve));
+ assert(elements.get('saveArmor').disabled);assert.equal(elements.get('equivalentChoices').innerHTML,'');
+ elements.get('otherEquivalent').onclick();
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.match(elements.get('equivalentChoices').innerHTML,/切换方式并采用/);
+ assert.equal(vm.runInContext('armorEditor.mode',ctx),'slots');
+ const use=()=>elements.get('equivalentChoices').onclick({target:{closest:()=>({dataset:{applyEquivalent:'0'}})}});
+ use();assert.equal(vm.runInContext('armorEditor.mode',ctx),'normal');assert(!elements.get('saveArmor').disabled);
+ elements.get('undoEquivalent').onclick();assert.equal(vm.runInContext('armorEditor.mode',ctx),'slots');assert(elements.get('saveArmor').disabled);
+ // A late response cannot replace a different armor or undo manual edits.
+ elements.get('otherEquivalent').onclick();
+ ctx.input={id:'Leg:502',part:'leg',mode:'normal',atoms:[{atomId:74,value:6,valueIndex:2,count:2}]};
+ vm.runInContext("armorEditor=input;renderArmorEditor()",ctx);
+ await new Promise(resolve=>setImmediate(resolve));assert.equal(elements.get('equivalentChoices').innerHTML,'');
+ elements.get('findEquivalent').onclick();await new Promise(resolve=>setImmediate(resolve));
+ assert.match(elements.get('equivalentChoices').innerHTML,/查看生成路径/);
+ use();assert.equal(vm.runInContext('armorEditor.atoms[0].value',ctx),12);
+ elements.get('undoEquivalent').onclick();assert.equal(vm.runInContext('armorEditor.atoms[0].count',ctx),2);
  elements.get('fixArmorAugment').checked=false;
  vm.runInContext('armorEditor=null',ctx);
  assert.equal(elements.get('defenseFallback').checked,true);assert.equal(getState().options.defenseFallback,true);assert.match(elements.get('defenseFallbackMode').textContent,/推荐使用/);assert.match(html,/否则<strong>请保持开启<\/strong>/);

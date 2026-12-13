@@ -157,7 +157,7 @@ function exportPlan(data,stock,template,result,request,{index=1,now=Date.now(),n
  const displayName=name===undefined?((mod.mySetInfo.Name||'').trim()||'已有装备配装').slice(0,70):String(name).trim();check(displayName&&displayName.length<=70,'名称需要1至70个字符');
  const c=request.weaponConfig,weaponSettings=c&&(c.bowgun!==-1||c.insectKey)?{...(c.bowgun!==-1?{bowgunCustomizeType:c.bowgun}:{}),...(c.insectKey?{chooseInsect:true}:{})}:null;
  const mySetInfo={...clone(mod.mySetInfo),Name:displayName,IsUsing:true},explicitSwitchSkills=W.applyToMySet(data,request,mySetInfo);
- const weaponType=mod.uiInfo.weaponType,payload={application:PLAN,version:1,forgeVersion:'0.9.15',inventoryId:stock.id,...(explicitSwitchSkills?{switchSkillsVersion:1}:{}),references,insect,...(weaponSettings?{weaponSettings}:{}),slotDecorations,mySetInfo,weaponInfo:{idVal:weapon.item.IdVal,name:weapon.base.name,type:weaponType},displayName};
+ const weaponType=mod.uiInfo.weaponType,payload={application:PLAN,version:1,forgeVersion:'0.9.16',inventoryId:stock.id,...(explicitSwitchSkills?{switchSkillsVersion:1}:{}),references,insect,...(weaponSettings?{weaponSettings}:{}),slotDecorations,mySetInfo,weaponInfo:{idVal:weapon.item.IdVal,name:weapon.base.name,type:weaponType},displayName};
  return {payload,filename:'owned_'+integer(index,'配装栏位',1,224)+'_'+M.base62(Math.floor(now/1000))+'.json',directory:'reframework/data/EquipmentLoadouts/OwnedPlans/'+weaponType+'/'};
 }
 // Portable presets describe equipment values without requiring any inventory identity.
