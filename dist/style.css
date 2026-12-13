@@ -47,3 +47,15 @@
 #defenseFallbackDialog{max-width:600px}#defenseFallbackDialog .config-body{font-size:1rem}#defenseFallbackDialog .config-body p+p{margin-top:12px}#defenseFallbackDialog .dialog-foot{gap:12px;flex-wrap:wrap;justify-content:flex-end}#defenseFallbackDialog .dialog-foot button{font-size:.875rem;min-height:44px;white-space:normal}@media(max-width:520px){#defenseFallbackDialog .dialog-foot{flex-direction:column-reverse;align-items:stretch}#defenseFallbackDialog .dialog-foot button{width:100%}}
 .armor-path{margin:8px 0 4px;min-width:0;font-size:12px;color:var(--ink)}.armor-path>summary{color:var(--green);font-weight:600;line-height:2}.armor-path[open]{background:var(--paper);border-radius:8px;padding:8px}.armor-path p{margin:6px 0;line-height:1.55}.armor-path table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}.armor-path :is(td,th){padding:6px 3px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}.armor-path :is(td,th):not(:nth-child(2)){white-space:nowrap;width:1%}.armor-path :is(td,th):last-child{text-align:right}.armor-path small{display:block;color:#805027;font-size:11px}.path-note{color:#805027;font-size:12px}
 .armor-path td s{color:#696e68;text-decoration:line-through solid currentColor;text-decoration-thickness:1.5px}.armor-path td strong{color:var(--ink);font-weight:650}
+
+.equivalent-tools{margin:12px 0;padding-top:12px;border-top:1px solid var(--line)}
+.equivalent-top,.equivalent-atoms{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.equivalent-top{justify-content:space-between}
+.equivalent-card{margin-top:12px;padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--panel);font-size:14px}
+.equivalent-card p{margin:8px 0;color:var(--green);font-size:14px}
+.equivalent-atoms{margin:10px 0;gap:6px}
+.equivalent-atoms span{background:#e8eee7;color:#284e3d;padding:4px 8px;border-radius:6px}
+.equivalent-tools .outline-button,.equivalent-tools .text-button{font-size:14px}
+#equivalentStatus:empty{display:none}
+#equivalentSortBox:not(.hidden){display:flex;align-items:center;gap:8px;font-size:14px}
+#equivalentSort{width:auto;flex:1}

@@ -1165,6 +1165,193 @@ function evaluateArmor(data,request,piece,oneProof=false,review=null){
   if(additions>limit)throw new Error(PART_NAMES[a.part]+'新增技能与孔位词条超过上限'+limit);
   return {...a,augmentMode,compatibleModes,reachability,atoms:finalAtoms,levels,slots,records,cost,fallback,finalDefense:def,finalResistances:res,skillAdds,skillAddCost,slotAdds,additions};
 }
+// Read the requested effects without claiming that the source rolls are legal.
+// Never use this projection to validate a save, an import or a search result.
+function armorPanel(data,piece){
+ const a=data.armors.find(x=>x.id===piece?.id);
+ if(!a?.pool||!Array.isArray(piece.atoms))throw Error('无法识别防具或词条');
+ const levels=nativeMap(a),finalResistances={...a.resistances};
+ let finalDefense=a.defense,points=0,records=0,cost=0;
+ for(const t of piece.atoms){
+  const r=data.atoms.find(x=>x.pool===a.pool&&x.id===t?.atomId);
+  if(!r||!Number.isSafeInteger(t.count)||t.count<1||t.count>7||
+    !r.values.some(v=>v.weight>0&&v.value===t.value&&(t.valueIndex==null||v.value_index===t.valueIndex)))throw Error('请先检查词条数值与数量');
+  const n=t.value*t.count;
+  if(r.category===20){
+   const s=data.skills.find(s=>s.id===t.skillId);
+   if(!s||r.cost!==(t.value<0?-10:s.cost))throw Error('请先检查技能与费用');
+   levels[t.skillId]=(levels[t.skillId]||0)+n;
+  }else if(t.skillId!=null)throw Error('非技能词条不能指定技能');
+  else if(r.category===13)finalDefense+=n;
+  else if(r.category===19)points+=n;
+  else if([14,15].includes(r.category))finalResistances[numericAttribute(r)]+=n;
+  else throw Error('未知词条');
+  records+=t.count;cost+=t.count*r.cost;
+ }
+ return {id:a.id,levels,finalDefense,finalResistances,slots:upgradeSlots(a.slots,points),records,cost};
+}
+function sameArmorPanel(a,b){
+ return a.id===b.id&&a.finalDefense===b.finalDefense&&
+  RESISTANCE_KEYS.every(k=>a.finalResistances[k]===b.finalResistances[k])&&
+  a.slots.length===b.slots.length&&a.slots.every((n,i)=>n===b.slots[i])&&
+  [...new Set([...Object.keys(a.levels),...Object.keys(b.levels)])].every(k=>(a.levels[k]??0)===(b.levels[k]??0));
+}
+// A suffix DP proves only that a sum is possible, never that a multiset is
+// drawable. Enumerate all matching multiset identities within the work limit.
+function equivalentGroup(rows,target,specialZero=false){
+ const memo=new Map();
+ function possible(start,n,left){
+  if(!n)return left===0;
+  if(start>=rows.length)return false;
+  const key=start+'/'+n+'/'+left;
+  if(!memo.has(key)){
+   let ok=false;
+   for(let j=start;j<rows.length&&!ok;j++)ok=possible(j,n-1,left-rows[j].value);
+   memo.set(key,ok);
+  }
+  return memo.get(key);
+ }
+ function* variants(n,left=target,start=0){
+  if(!n){if(!left)yield [];return}
+  for(let i=start;i<rows.length;i++){
+   const r=rows[i];
+   if(possible(i,n-1,left-r.value))for(const rest of variants(n-1,left-r.value,i))yield [r,...rest];
+  }
+ }
+ return {possible:n=>(!specialZero||!n||n>=5)&&possible(0,n,target),variants:function*(n){
+  for(const rows of variants(n))if(!specialZero||!n||rows.some(r=>r.special))yield rows;
+ }};
+}
+function equivalentArmors(data,request,piece,{limit=6,maxMs=900,maxChecks=800,deep=false,first=false,excludeMode}={}){
+ const end=Date.now()+maxMs,target=armorPanel(data,piece),a=data.armors.find(x=>x.id===piece.id);
+ const options=request.options||{},fixed=options.fixedArmors?.[a.part];
+ const mode=piece.augmentMode||fixed?.augmentMode||'auto';
+ const result={target,items:[],checked:0,limited:false,unresolved:0};
+ if(options.ownedOnly||a.ownedMetrics||fixed?.atoms||options.augment===false||!target.records)return result;
+ if(fixed?.augmentMode&&fixed.augmentMode!=='auto'&&fixed.augmentMode!==mode)return result;
+ // Even in relaxed input mode, suggestions require a real path with closing rules.
+ const q=options.defenseFallback?request:{...request,options:{...options,defenseFallback:true}};
+ const pool=data.atoms.filter(r=>r.pool===a.pool&&modeAllowed(r,mode,a.pool));
+ const skills=[],native=nativeMap(a);
+ let skillCost=0;
+ for(const [key,level]of Object.entries(target.levels)){
+  const id=+key,delta=level-(native[key]||0),s=data.skills.find(v=>v.id===id);
+  if(!delta)continue;
+  const raw=pool.find(r=>r.category===20&&r.cost===(delta<0?-10:s?.cost));
+  if(!raw||level<0||level>s.max||skills.length+Math.abs(delta)>7||delta<0&&options.deleteSkills===false)return result;
+  for(let i=0;i<Math.abs(delta);i++)skills.push({atomId:raw.id,value:Math.sign(delta),skillId:id,count:1});
+  skillCost+=raw.cost*Math.abs(delta);
+ }
+ const groups=[],original=atomSignature(piece.atoms),from=new Map();
+ const key=t=>[t.atomId,t.value,t.valueIndex??0,t.skillId??''].join('/');
+ for(const t of piece.atoms)from.set(key(t),(from.get(key(t))||0)+t.count);
+ function group(rows,delta){
+  const choices=rows.flatMap(r=>r.values.filter(v=>v.weight>0).map(v=>({atomId:r.id,value:v.value,valueIndex:v.value_index,count:1,cost:r.cost,special:r.category===15})));
+  choices.sort((x,y)=>Number(from.has(key(y)))-Number(from.has(key(x)))||x.cost-y.cost);
+  groups.push(equivalentGroup(choices,delta,delta===0));
+ }
+ const points=sum(target.slots)-sum(a.slots);
+ if(points)group(pool.filter(r=>r.category===19),points);
+ for(const k of RESISTANCE_KEYS){
+  const delta=target.finalResistances[k]-a.resistances[k];
+  // A special -7 and ordinary resistance are separate cancellation groups.
+  if(delta||(['skills','auto'].includes(mode)&&a.pool<=6&&skills.length<=2))group(pool.filter(r=>[14,15].includes(r.category)&&numericAttribute(r)===k),delta);
+ }
+ if(target.finalDefense!==a.defense)group(pool.filter(r=>r.category===13),target.finalDefense-a.defense);
+ const counts=groups.map(g=>Array.from({length:8-skills.length},(_,i)=>i).filter(g.possible));
+ if(counts.some(c=>!c.length))return result;
+ const min=counts.map(c=>c[0]),max=counts.map(c=>c.at(-1)),remaining=i=>sum(min.slice(i));
+ const picks=[],deferred=[];
+ let stop=false;
+ function expired(){
+  if(stop)return true;
+  return result.limited=Date.now()>=end||result.checked>=maxChecks;
+ }
+ function check(atoms,review){
+  result.checked++;
+  let v;
+  try{
+   v=evaluateArmor(data,q,{id:a.id,augmentMode:mode,atoms},true,review);
+   if(excludeMode&&v.reachability.mode===excludeMode){
+    // oneProof stops at the first mode, so explicitly try the remaining ones.
+    for(const m of Object.keys(AUGMENT_MODES)){
+     if(m==='auto'||m===excludeMode)continue;
+     try{
+      const alt=evaluateArmor(data,q,{id:a.id,augmentMode:m,atoms},true,review);
+      if(alt.reachability.status==='reachable'){v=alt;break}
+     }catch{}
+    }
+    if(v.reachability.mode===excludeMode)return;
+   }
+  }
+  catch{return}
+  if(v.reachability.status==='unknown'){
+   if(!review&&deep&&deferred.length<12)deferred.push(atoms);
+   result.unresolved++;return;
+  }
+  if(!['reachable','unaugmented'].includes(v.reachability.status)||!sameArmorPanel(target,v))return;
+  if(!options.defenseFallback&&v.fallback?.effect)return;
+  if(!v.records&&(mode!=='auto'||excludeMode))return;
+  if(!excludeMode&&piece.atoms.some(t=>t.fallback)&&atomSignature(v.atoms)===original&&atomSignature(v.atoms.filter(t=>t.fallback))===atomSignature(piece.atoms.filter(t=>t.fallback)))return;
+  const seen=new Map();let common=0;
+  for(const t of v.atoms){const k=key(t),n=(seen.get(k)||0)+1;seen.set(k,n);if(n<=(from.get(k)||0))common++}
+  result.items.push({...v,changes:Math.max(target.records,v.records)-common});
+  if(first||result.items.length>=Math.max(32,limit)){stop=true;result.limited=true}
+ }
+ function combine(i,n,cost){
+  if(expired())return;
+  if(i===groups.length){
+   if(n||cost>a.budget)return;
+   const atoms=skills.concat(picks);
+   if(!excludeMode&&atomSignature(atoms)===original&&!piece.atoms.some(t=>t.fallback))return;
+   check(atoms);return;
+  }
+  for(const size of counts[i]){
+   if(size>n-remaining(i+1))break;
+   if(n-size>sum(max.slice(i+1)))continue;
+   for(const rows of groups[i].variants(size)){
+    if(expired())return;
+    picks.push(...rows);combine(i+1,n-size,cost+sum(rows.map(r=>r.cost)));picks.length-=size;
+   }
+  }
+ }
+ for(let n=remaining(0);n+skills.length<=7&&!expired();n++)combine(0,n,skillCost);
+ for(const atoms of deferred){
+  if(expired()||result.items.length>=limit)break;
+  result.unresolved--;check(atoms,{});
+ }
+ result.items.sort((x,y)=>(excludeMode?x.changes-y.changes:0)||x.records-y.records||x.changes-y.changes||x.cost-y.cost||(x.reachability.path?.length||0)-(y.reachability.path?.length||0));
+ if(result.items.length>limit)result.limited=true;
+ result.items=result.items.slice(0,limit);
+ return result;
+}
+// Only generated results can be rewritten. Validators still reject the original
+// multiset; a replacement must pass the complete loadout check independently.
+function validateGenerated(data,request,result,deadline){
+ if(!request.options?.defenseFallback||request.options.ownedOnly)return validateResult(data,request,result);
+ const attempted=new Set();
+ let current=result;
+ for(;;){
+  let checked,failure;
+  try{checked=validateResult(data,request,current)}
+  catch(e){
+   if(!['AUGMENT_UNREACHABLE','RESISTANCE_CANCELLED','DEFENSE_CANCELLED'].includes(e.code))throw e;
+   failure=e;
+  }
+  if(checked?.verified)return checked;
+  const id=failure?.armorId||checked.pieces.find(p=>p.reachability.status==='unknown'&&!attempted.has(p.id)&&!p.ownedMetrics&&!request.options.fixedArmors?.[p.part]?.atoms)?.id;
+  const p=current.armors.find(x=>x.id===id);
+  const a=p&&data.armors.find(x=>x.id===id);
+  const canTry=a&&!attempted.has(id)&&!a.ownedMetrics&&!request.options.fixedArmors?.[a.part]?.atoms&&Date.now()<deadline;
+  if(!canTry){if(failure)throw failure;return checked}
+  attempted.add(id);
+  const alternative=equivalentArmors(data,request,p,{maxMs:Math.min(10,deadline-Date.now()),maxChecks:28,limit:1,first:true}).items[0];
+  if(!alternative){if(failure)throw failure;continue}
+  current={...current,armors:current.armors.map(x=>x.id===id?{...x,atoms:alternative.atoms}:x),
+   _freeArmors:current._freeArmors?.filter(x=>x.id!==id)};
+ }
+}
+
 function compareResults(a,b,order='defense'){
  const skillAdds=r=>r.skillAdds??sum(r.pieces.map(p=>p.skillAdds||0));
  const skillCost=r=>r.skillAddCost??sum((r.pieces||[]).map(p=>p.skillAddCost||0));
@@ -1498,7 +1685,7 @@ async function search(data,request,highs,progress=()=>{},execution={}){
    }catch{/* Stale or incompatible suggestions are never solver inputs. */}
   }
  };
- const record=(model,raw)=>{const result=reconstruct(model,raw,data,request),verified=validateResult(data,request,!timed&&!request.options?.defenseFallback&&execution.completeDefense!==false?completeCountDefense(data,request,result):result);execution.onVerifiedResult?.(verified);return accept(verified);};
+ const record=(model,raw)=>{const result=reconstruct(model,raw,data,request),verified=request.options.defenseFallback&&!execution.transformModel&&!execution.onVerifiedResult?validateGenerated(data,request,result,deadline):validateResult(data,request,!timed&&!request.options?.defenseFallback&&execution.completeDefense!==false?completeCountDefense(data,request,result):result);execution.onVerifiedResult?.(verified);return accept(verified);};
  for(const initial of execution.initialResults||[])try{accept(validateResult(data,request,initial));}catch{}
  // Secure a legal incumbent before spending the budget on the ranking objective.
  if(timed&&execution.bootstrap!==false&&!seed&&Date.now()<deadline-80){
@@ -1595,6 +1782,6 @@ async function search(data,request,highs,progress=()=>{},execution={}){
   note:'双Worker互补候选搜索；限时模式持续优化所选指标，超时不排除未证明最优的组合。所有结果独立校验。时限内不保证全局最优。风雷合一额外加成未计入。'};
 }
 
-const api={armorFrontier,metric,potential,objectiveBound,candidateScorer,rankElite,stageDeadline,AUGMENT_MODES,modeAllowed,resistanceScore,isResistanceOrder,persistentSolver,excludeDefenseCancellation,HUNTER_DEFENSE,equipmentStats,balanceResistances,modelSeed,fallbackSummary,orderedAtoms,fallbackEffects,finishFreeArmor,excludeFreePattern,completeCountDefense,canFailOrdinaryDraw,isDedicatedFallback,isOrdinaryAtom,validateArmorSelection,PARTS,PART_NAMES,METHOD_NAMES,upgradeSlots,caps,ordinarySlotShapes,generateCharms,equivalentScore,buildModel,reconstruct,validateResult,validateCharm,validateRequest,packDecorations,fallbackEffect,splitFallback,applySearchObjective,resultIdentity,validateRestrictions,evaluateArmor,atomSignature,charmSignature,compareResults,unusedSlotScore,search};
+const api={equivalentArmors,armorPanel,sameArmorPanel,validateGenerated,armorFrontier,metric,potential,objectiveBound,candidateScorer,rankElite,stageDeadline,AUGMENT_MODES,modeAllowed,resistanceScore,isResistanceOrder,persistentSolver,excludeDefenseCancellation,HUNTER_DEFENSE,equipmentStats,balanceResistances,modelSeed,fallbackSummary,orderedAtoms,fallbackEffects,finishFreeArmor,excludeFreePattern,completeCountDefense,canFailOrdinaryDraw,isDedicatedFallback,isOrdinaryAtom,validateArmorSelection,PARTS,PART_NAMES,METHOD_NAMES,upgradeSlots,caps,ordinarySlotShapes,generateCharms,equivalentScore,buildModel,reconstruct,validateResult,validateCharm,validateRequest,packDecorations,fallbackEffect,splitFallback,applySearchObjective,resultIdentity,validateRestrictions,evaluateArmor,atomSignature,charmSignature,compareResults,unusedSlotScore,search};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;root.ForgeEngine=api;
 })(globalThis);

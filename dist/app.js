@@ -332,7 +332,100 @@ function atomChoices(a,mode='normal'){
  return result;
 }
 function stopEditorReview(){editorReview?.stop();editorReview=null}
-function renderArmorEditor(){
+let alternativeClient=null,alternativeVersion=0,alternativeTimer;
+function stopAlternatives(){
+ alternativeVersion++;
+ if(alternativeTimer!=null){clearTimeout(alternativeTimer);alternativeTimer=null}
+ alternativeClient?.stop();alternativeClient=null;
+}
+function resetAlternatives(){
+ stopAlternatives();
+ $('equivalentChoices').innerHTML='';$('equivalentStatus').textContent='';
+ $('equivalentTools').classList.add('hidden');
+ armorEditor.replacements=null;
+}
+function replaceArmorAtoms(atoms,mode){
+ const prior={atoms:armorEditor.atoms,mode:armorEditor.mode};
+ armorEditor.undo=armorEditor.undo||prior;
+ armorEditor.atoms=atoms.map(t=>({...t}));armorEditor.mode=mode;
+ renderArmorEditor(true);
+}
+function displayAlternatives(){
+ const {items,target,limited,unresolved,other}=armorEditor.replacements;
+ const res=target.finalResistances;
+ const panel='防御 '+target.finalDefense+' · 火 '+res.fire+' / 水 '+res.water+' / 雷 '+res.thunder+' / 冰 '+res.ice+' / 龙 '+res.dragon+' · 孔位 '+(target.slots.join('–')||'无');
+ const order=$('equivalentSort').value;
+ const value=v=>order==='cost'?v.cost:order==='changes'?v.changes:order==='steps'?(v.reachability.path||[]).reduce((n,t)=>n+(t.repeat||1),0):v.records;
+ items.sort((a,b)=>value(a)-value(b)||a.records-b.records||a.changes-b.changes||a.cost-b.cost);
+ $('equivalentSortBox').classList.toggle('hidden',items.length<2);
+ $('equivalentStatus').textContent=items.length?
+  '找到 '+items.length+' 个同面板方案，所有技能等级不变。'+panel+'。'+(limited?'仅展示本轮已确认的部分方案。':''):
+  (limited||unresolved?'本轮未找到已确认的替代方案，仍有组合未核实。':'本轮没有找到其他可用组合。');
+ $('equivalentChoices').innerHTML=items.map((v,i)=>{
+  const mode=v.reachability.mode;
+  const title=!v.records?'无炼化':ForgeEngine.AUGMENT_MODES[mode];
+  const rows=v.atoms.map(t=>'<span>'+augmentedLabel(t)+(t.fallback?'（收尾）':'')+'</span>').join('');
+  return '<section class="equivalent-card"><div class="equivalent-top"><strong>方案 '+(i+1)+' · '+title+'</strong><button type="button" class="outline-button" data-apply-equivalent="'+i+'">'+(other?'切换方式并采用':'采用此方案')+'</button></div>'+
+   '<div class="equivalent-atoms">'+(rows||'清空相消的词条')+'</div><p>词条 '+target.records+' → '+v.records+' 条　费用 '+target.cost+' → '+v.cost+'　改动 '+v.changes+' 条</p>'+armorPathHTML(v)+'</section>';
+ }).join('');
+}
+function findAlternatives(other=false,delayed=false){
+ stopAlternatives();
+ const version=alternativeVersion,editor=armorEditor,request=editorRequest();
+ const piece={id:editor.id,atoms:editor.atoms,augmentMode:other?'auto':editor.mode};
+ editor.replacements=null;
+ $('equivalentSortBox').classList.add('hidden');$('equivalentChoices').innerHTML='';
+ $('equivalentStatus').textContent=other?'正在检查其他炼化方式…':'正在寻找同面板方案…';
+ const run=async()=>{
+  if(version!==alternativeVersion||editor!==armorEditor)return;
+  alternativeTimer=null;
+  try{
+   const client=alternativeClient=ForgeArmorReview.create(data);
+   const answer=await client.alternatives(request,piece,other?editor.mode:undefined);
+   if(version!==alternativeVersion||editor!==armorEditor||answer.cancelled)return;
+   if(answer.error||!answer.alternatives)throw Error(answer.error||'本轮查找未完成');
+   const r=answer.alternatives;
+   if(other)r.items=r.items.filter(v=>v.records&&v.reachability.mode!==editor.mode);
+   $('equivalentSort').value=other?'changes':'records';
+   editor.replacements={...r,other};
+   displayAlternatives();
+  }catch(e){if(version===alternativeVersion)$('equivalentStatus').textContent='未能完成查找 · '+e.message}
+  finally{if(version===alternativeVersion){alternativeClient?.stop();alternativeClient=null}}
+ };
+ if(delayed)alternativeTimer=setTimeout(run,240);else run();
+}
+function setupAlternatives(){
+ const allow=armorEditor.atoms.length>0&&state.options.augment!==false&&!state.options.ownedOnly;
+ $('equivalentTools').classList.toggle('hidden',!allow&&!armorEditor.undo);
+ $('findEquivalent').classList.toggle('hidden',!allow);
+ $('otherEquivalent').classList.toggle('hidden',!allow||armorEditor.mode==='auto');
+ $('undoEquivalent').classList.toggle('hidden',!armorEditor.undo);
+ $('equivalentSortBox').classList.add('hidden');
+ return allow;
+}
+$('findEquivalent').onclick=()=>findAlternatives();
+$('otherEquivalent').onclick=()=>findAlternatives(true);
+$('equivalentSort').onchange=()=>{if(armorEditor.replacements)displayAlternatives()};
+$('equivalentChoices').onclick=event=>{
+ const button=event.target.closest('[data-apply-equivalent]'),list=armorEditor?.replacements;
+ if(!button||!list)return;
+ const v=list.items[+button.dataset.applyEquivalent];if(!v)return;
+ const mode=list.other?v.reachability.mode:armorEditor.mode;
+ try{
+  const source=ForgeEngine.armorPanel(data,armorEditor);
+  const piece={id:armorEditor.id,atoms:v.atoms,augmentMode:mode};
+  if(!ForgeEngine.sameArmorPanel(source,v)||!ForgeEngine.sameArmorPanel(source,ForgeEngine.armorPanel(data,piece)))throw Error('原始面板已变化，请重新查找');
+  // Run the same full editor validation again, including asynchronous review.
+  replaceArmorAtoms(v.atoms,mode);
+ }catch(e){$('equivalentStatus').textContent=e.message}
+};
+$('undoEquivalent').onclick=()=>{
+ const saved=armorEditor.undo;if(!saved)return;
+ armorEditor.atoms=saved.atoms;armorEditor.mode=saved.mode;renderArmorEditor();
+};
+
+function renderArmorEditor(keepUndo=false){
+ resetAlternatives();if(keepUndo!==true)armorEditor.undo=null;
  stopEditorReview();armorEditor.checked=null;
  const a=data.armors.find(a=>a.id===armorEditor.id);$('saveArmor').disabled=!a;
  const fixedAugment=$('fixArmorAugment').checked;$('armorAugmentFields').classList.toggle('hidden',!fixedAugment);
@@ -354,16 +447,19 @@ function updateArmorValidation(){
  const el=$('armorValidation'),preview=$('armorPathPreview'),save=$('saveArmor');
  preview.innerHTML='';el.classList.remove('error');$('equipmentError').classList.add('hidden');
  if(!$('fixArmorAugment').checked){el.textContent='';return}
+ const allow=setupAlternatives();
+ const suggest=()=>{if(allow&&!alternativeClient&&alternativeTimer==null&&!armorEditor.replacements)findAlternatives(false,true)};
  const q=editorRequest(),piece={id:armorEditor.id,augmentMode:armorEditor.mode,atoms:armorEditor.atoms};
  function show(v){
   const proof=v.reachability;
   preview.innerHTML=armorPathHTML(v);
   el.textContent=(proof.status==='unknown'?'路径待确认':state.options.defenseFallback?(v.records?'生成路径校验通过':'未炼化 · 校验通过'):'宽松校验通过')+' · '+v.records+' / 7条 · cost '+v.cost+' / '+v.budget+(v.records?' · 相符方式 '+modeSummary(v):'');
  }
- function fail(message){preview.innerHTML='';el.textContent=message;el.classList.add('error');save.disabled=true}
+ function fail(message){preview.innerHTML='';el.textContent=message;el.classList.add('error');save.disabled=true;suggest()}
  try{
   const v=ForgeEngine.evaluateArmor(data,q,piece);
   show(v);
+  if(v.reachability.status==='unknown')suggest();
   if(!v.reachability.pending?.length||v.reachability.reason==='table')return;
   const client=editorReview=ForgeArmorReview.create(data);
   save.disabled=true;
@@ -647,7 +743,7 @@ $('armorAtoms').onchange=event=>{const d=event.target.dataset;if(d.atom!=null){c
 $('armorAtoms').onclick=event=>{const b=event.target.closest('[data-remove-atom]');if(b){armorEditor.atoms.splice(+b.dataset.removeAtom,1);renderArmorEditor();}};
 $('addArmorAtom').onclick=()=>{if(armorEditor.choices.length){armorEditor.atoms.push({...armorEditor.choices[0].atom});renderArmorEditor();}};
 $('fixArmorAugment').onchange=()=>renderArmorEditor();
-$('equipmentDialog').onclose=stopEditorReview;
+$('equipmentDialog').onclose=()=>{stopEditorReview();stopAlternatives()};
 $('saveArmor').onclick=acceptArmor;$('unlockArmor').onclick=()=>{delete state.ownedArmorKeys?.[armorEditor.part];delete state.options.fixedArmors[armorEditor.part];renderFixed();changed();$('equipmentDialog').close();};
 $('charmFields').oninput=event=>{const index=event.target.dataset.charmSkillSearch;if(index!=null)renderCharmSkillOptions(+index);};
 $('editCharm').onclick=openCharm;$('saveCharm').onclick=acceptCharm;$('clearCharm').onclick=()=>{delete state.ownedCharmKey;delete state.options.fixedCharm;renderFixed();changed();};
