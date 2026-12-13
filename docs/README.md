@@ -17,6 +17,7 @@
 ## 规则与统计口径
 
 - [配装规则与数值口径](rules.md)：炼化约束、防御兜底、孔位、防御和耐性。
+- [红血条件显示](red-health-summary-099.md)：奋斗的比例档位与怨恨触发，保留输入偏好。
 - [防御兜底默认设置](defense-default-098.md)：关闭确认及旧配置兼容。
 - [耐性总和优化](resistance-objective-0823.md)：排序目标、套装加成与计算规则。
 - [正负会心与伤害设置保留](damage-persistence-affinity-094.md)：普通负会心、特殊双会心与浏览器保存。

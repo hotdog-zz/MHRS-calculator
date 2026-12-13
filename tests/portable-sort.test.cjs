@@ -8,12 +8,13 @@ test('库存截图的数据完全脱离库存，接收者可恢复同一装备�
  const json={...C.payload(D,decoded.request),result:decoded.result};assert.equal((await S.parseText(D,JSON.stringify(json))).id,shared.id);
  const exported=M.exportLoadout(D,template,decoded.result,decoded.request,E,{index:224,name:'普通分享导入'});assert.match(exported.filename,/^224_/);assert.equal(exported.payload.inventoryList.length,8);const read=M.readLoadout(D,exported.payload,E);for(const t of decoded.request.skills)assert.ok(read.skills.some(s=>s.id===t.id&&s.level>=t.level));
 });
-test('预设分享保留超出普通搜索约束的既有炼化，同时不放宽普通搜索校验',async()=>{
+test('预设分享与导出拒绝超预算和超过五种技能的异常记录',async()=>{
  const {q,result}=owned(),r=structuredClone(result),a=D.armors.find(a=>a.part==='head'&&a.pool>0&&a.skills.length===3),skills=D.skills.filter(s=>s.cost===9&&!a.skills.some(v=>v.skill_id===s.id)).slice(0,3);assert.equal(skills.length,3);
  const raw=D.atoms.find(x=>x.pool===a.pool&&x.category===20&&x.cost===9&&x.values.some(v=>v.value===1));assert.ok(raw);r.armors[0]={id:a.id,atoms:skills.map(s=>({atomId:raw.id,skillId:s.id,value:1,count:1}))};
+ delete r.owned;
  const request={...q,skills:[],options:{...q.options,ownedOnly:false,presetEquipment:true,fixedArmors:{},augmentLimits:{}}};assert.throws(()=>E.evaluateArmor(D,request,r.armors[0]));
- const share=await S.encode(D,request,r),decoded=await S.decode(D,share.token);assert.equal(decoded.result.pieces[0].id,a.id);assert.equal(decoded.result.pieces[0].atoms.length,3);for(const s of skills)assert.equal(decoded.result.totals[s.id],(result.totals[s.id]||0)+1-(result.pieces[0].levels[s.id]||0));
- assert.throws(()=>E.validateRequest(D,decoded.request));const mod=M.exportLoadout(D,template,decoded.result,decoded.request,E,{index:216});assert.match(mod.filename,/^216_/);
+ await assert.rejects(()=>S.encode(D,request,r),/cost|超过5/);
+ assert.throws(()=>M.exportLoadout(D,template,r,request,E,{index:216}),/cost|超过5/);
 });
 test('预设校验拒绝未知词条、越界技能与插不下的珠子，不信任结果缓存',()=>{
  const {q,result}=owned(),p=I.shareable(D,q,result);const bad=structuredClone(p.result);bad.armors[0].atoms=[{atomId:999999,value:1,count:1}];assert.throws(()=>I.validatePreset(D,p.request,bad),/未知/);

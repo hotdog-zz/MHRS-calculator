@@ -66,7 +66,7 @@ function prepare(data,request,raw,cfg){
  if(o.ownedOnly&&q.ownedInventoryId&&q.ownedInventoryId!==stock.id)throw Error('固定条件来自另一份库存，请重新同步当前装备箱');
  const allowed=a=>!(o.sex==='MaleOnly'&&a.sex==='FemaleOnly')&&!(o.sex==='FemaleOnly'&&a.sex==='MaleOnly')&&!(o.rank==='Master'&&a.rank!=='Master');
  let entries=stock.entries.filter(e=>e.kind==='armor'&&e.usable&&allowed(e.base));
- entries=entries.filter(e=>{const f=o.fixedArmors?.[e.base.part],key=o.ownedOnly?q.ownedArmorKeys?.[e.base.part]:null;return (!f||f.id===e.base.id)&&(!Array.isArray(f?.atoms)||E.atomSignature(f.atoms)===E.atomSignature(e.armor.atoms))&&(!key||key===e.key);});
+ entries=entries.filter(e=>{const f=o.fixedArmors?.[e.base.part],key=o.ownedOnly?q.ownedArmorKeys?.[e.base.part]:null;return I.matchesFixedMode(f,e.armor)&&(!f||f.id===e.base.id)&&(!Array.isArray(f?.atoms)||E.atomSignature(f.atoms)===E.atomSignature(e.armor.atoms))&&(!key||key===e.key);});
  for(const part of E.PARTS){const f=o.fixedArmors?.[part];if(Array.isArray(f?.atoms))check(entries.some(e=>e.base.part===part),'固定的'+E.PART_NAMES[part]+'炼化不在当前库存；请解除炼化固定，保留防具固定后重试');}
  let charms=stock.entries.filter(e=>e.kind==='charm'&&e.usable).map(e=>({...copy(e.charm),guideRef:I.reference(e),guideSource:'inventory',guideOwned:true}));
  if(o.fixedCharm){

@@ -13,7 +13,7 @@ html=html.replace('<link rel="stylesheet" href="./style.css">','<style>'+css+'</
 html=html.replace('<link rel="stylesheet" href="./damage.css">','<style>'+(R/'dist/damage.css').read_text()+'</style>')
 icon='data:image/svg+xml;base64,'+b64((R/'dist/mark.svg').read_bytes())
 html=html.replace('./mark.svg',icon)
-for name in ['damage.js','damage-compare.js','damage-ui.js','weapon-options.js','weapon-options-ui.js','engine.js','config.js','mod.js','inventory.js','file-import.js','vendor/qrcode.js','vendor/jsQR.js','vendor/lz-string.js','share.js','search-pool.js','resource-templates.js','extensions.js','extension-ui.js','augment-sim.js','augment-ui.js','handcraft.js','handcraft-pool.js','handcraft-ui.js','app.js']:
+for name in ['damage.js','damage-compare.js','damage-ui.js','weapon-options.js','weapon-options-ui.js','engine.js','config.js','mod.js','inventory.js','file-import.js','vendor/qrcode.js','vendor/jsQR.js','vendor/lz-string.js','share.js','search-pool.js','resource-templates.js','extensions.js','extension-ui.js','augment-sim.js','augment-ui.js','handcraft.js','handcraft-pool.js','handcraft-ui.js','armor-review.js','app.js']:
     html=html.replace(f'<script src="./{name}" defer></script>','')
 worker=(R/'dist/weapon-options.js').read_text()+'\n'+(R/'dist/vendor/highs.js').read_text()+'\n'+(R/'dist/engine.js').read_text()+'\n'+(R/'dist/config.js').read_text()+'\n'+(R/'dist/mod.js').read_text()+'\n'+(R/'dist/inventory.js').read_text()+'\n'+(R/'dist/worker.js').read_text().split('\n',1)[1]
 embedded='\n<script id="embeddedData" type="application/json">'+(R/'dist/data.json').read_text().replace('<','\\u003c')+'</script>'
@@ -51,6 +51,9 @@ embedded+='\n<script id="embeddedProbabilityIndex" type="application/json">'+(R/
 embedded+='\n<script id="embeddedProbabilityBook" type="application/octet-stream">'+b64((R/'dist/probability/codebook.json.gz').read_bytes())+'</script>'
 for p in sorted((R/'dist/probability').glob('*.pbc.gz')):
     embedded+='\n<script id="probability-'+p.name.split('.')[0]+'" type="application/octet-stream">'+b64(p.read_bytes())+'</script>'
+review_worker='\n'.join((R/'dist'/name).read_text() for name in ['weapon-options.js','engine.js','armor-graph.js'])+'\n'+(R/'dist/review-worker.js').read_text().split('\n',1)[1]
+embedded+='\n<script id="embeddedReviewWorker" type="application/octet-stream">'+b64(review_worker.encode())+'</script>'
+embedded+='\n<script>'+safe_script((R/'dist/armor-review.js').read_text())+'</script>'
 embedded+='\n<script>'+safe_script((R/'dist/app.js').read_text())+'</script>'
 html=html.replace('</body>',embedded+'\n</body>')
 # Validate required runtime assets are embedded, not loaded via file/http fetch.
@@ -75,7 +78,8 @@ with zipfile.ZipFile(zip_path,'w',zipfile.ZIP_DEFLATED,compresslevel=6) as z:
     for p in sorted((R/'dist').rglob('*')):
         if p.is_file() and 'downloads' not in p.relative_to(R/'dist').parts:z.write(p,'MHRScalculator/'+p.relative_to(R).as_posix())
     for p in sorted((R/'tools').rglob('*')):
-        if not p.is_file() or p.suffix not in ['.py','.json','.cjs']:continue
+        if not p.is_file():continue
+        if p.suffix not in ['.py','.json','.cjs'] and not (p.parent==R/'tools'/'armor-audit' and p.suffix in ['.cpp','.ndjson']):continue
         z.write(p,'MHRScalculator/'+p.relative_to(R).as_posix())
     for p in sorted((R/'tests').glob('*')):
         if p.is_file():z.write(p,'MHRScalculator/'+p.relative_to(R).as_posix())

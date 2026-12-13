@@ -11,7 +11,7 @@ test('专用兜底合计次数包含count与跨行、跨ID，预算用尽和开�
  assert.doesNotThrow(()=>evaluate([atom(69,2)]));
 });
 test('其他模式专用词条和伪造兜底标记在统一校验层拒绝',()=>{
- assert.throws(()=>evaluate([atom(61)]),/其他炼化模式/);assert.equal(E.isOrdinaryAtom(data.atoms.find(a=>a.pool===6&&a.id===61)),false);
+ assert.throws(()=>evaluate([atom(61)]),/插槽特化/);assert.equal(E.isOrdinaryAtom(data.atoms.find(a=>a.pool===6&&a.id===61)),false);
  assert.throws(()=>evaluate([atom(69,1,{fallback:true})]),/需要开启/);
  assert.throws(()=>evaluate([atom(69,2,{fallback:true})],true),/只能标记1条/);
  assert.throws(()=>evaluate([atom(69,1,{fallback:true}),atom(76,1,{value:12,valueIndex:2,fallback:true})],true),/只能标记1条/);

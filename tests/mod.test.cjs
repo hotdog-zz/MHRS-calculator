@@ -145,9 +145,31 @@ test('页面事件：条件与Mod文件拖入、两种导入、粘贴兼容及�
   Object.defineProperty(el,'innerHTML',{get:()=>markup,set:text=>{markup=text;for(const [,childId] of text.matchAll(/\bid="([^"]+)"/g))if(!elements.has(childId))elements.set(childId,element(childId));if(id==='weaponSelect'||id==='weaponType')el.value=text.match(/<option value="([^"]+)"/)?.[1]||'';}});return el;
  }
  for(const [,id] of html.matchAll(/\bid="([^"]+)"/g))elements.set(id,element(id));
- const ctx={console,ForgeWeaponOptions:require('../dist/weapon-options.js'),ForgeWeaponOptionsUI:{create:()=>({render(){}})},ForgeEngine:E,ForgeInventory:require('../dist/inventory.js'),ForgeConfig:C,ForgeMod:M,ForgeFiles:F,ForgeShare:S,URLSearchParams,TextDecoder,Uint8Array,Blob,location:{hash:''},setTimeout:()=>0,setInterval:()=>0,clearInterval:()=>{},fetch:async()=>({ok:true,json:async()=>data}),navigator:{clipboard:{writeText:async value=>{clipboard=value;}}},localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},URL:{createObjectURL:blob=>{const url='blob:test'+blobs.size;blobs.set(url,blob);return url;},revokeObjectURL:()=>{}},document:{getElementById:id=>elements.get(id)||null,querySelectorAll:()=>[],createElement:()=>({click(){downloads.push({filename:this.download,blob:blobs.get(this.href)});}})}};
+ const ctx={console,ForgeAugmentSim:require('../dist/augment-sim'),ForgeWeaponOptions:require('../dist/weapon-options.js'),ForgeWeaponOptionsUI:{create:()=>({render(){}})},ForgeEngine:E,ForgeInventory:require('../dist/inventory.js'),ForgeConfig:C,ForgeMod:M,ForgeFiles:F,ForgeShare:S,URLSearchParams,TextDecoder,Uint8Array,Blob,location:{hash:''},setTimeout:()=>0,setInterval:()=>0,clearInterval:()=>{},fetch:async()=>({ok:true,json:async()=>data}),navigator:{clipboard:{writeText:async value=>{clipboard=value;}}},localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},URL:{createObjectURL:blob=>{const url='blob:test'+blobs.size;blobs.set(url,blob);return url;},revokeObjectURL:()=>{}},document:{getElementById:id=>elements.get(id)||null,querySelectorAll:()=>[],createElement:()=>({click(){downloads.push({filename:this.download,blob:blobs.get(this.href)});}})}};
  vm.createContext(ctx);vm.runInContext(fs.readFileSync(path.resolve(__dirname,'../dist/app.js'),'utf8'),ctx);await new Promise(resolve=>setImmediate(resolve));
  const getState=()=>JSON.parse(vm.runInContext('JSON.stringify(state)',ctx));
+ const review=require('../dist/armor-review'),graph=require('../dist/armor-graph');
+ ctx.ForgeArmorReview={...review,create:()=>review.create(data,()=>({
+  terminate(){},postMessage({id,game,request,piece}){queueMicrotask(()=>{
+   try{this.onmessage({data:{id,verified:E.evaluateArmor(game,request,piece,false,{enumerate:graph.enumerate})}})}
+   catch(e){this.onmessage({data:{id,error:e.message,invalid:e.code==='AUGMENT_UNREACHABLE'}})}
+  })}
+ }))};
+ const edit=(part,id,atoms)=>{
+  ctx.input={id,part,mode:'skills',atoms:atoms.map(([atomId,value,skillId])=>({atomId,value,skillId,count:1}))};
+  vm.runInContext("armorEditor=input;$('fixArmorAugment').checked=true;renderArmorEditor()",ctx);
+  assert(elements.get('saveArmor').disabled);
+ };
+ const valid=[[89,-2],[99,-2],[124,1],[147,1,207],[101,-7]],invalid=[[90,-3],[104,1],[104,1],[99,-1],[148,1,220],[111,-7]];
+ edit('waist','Waist:374',invalid);
+ edit('leg','Leg:500',valid);
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.match(elements.get('armorPathPreview').innerHTML,/第 2 级/);assert(!elements.get('saveArmor').disabled);
+ edit('waist','Waist:374',invalid);
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.match(elements.get('armorValidation').textContent,/无法按/);assert(elements.get('saveArmor').disabled);
+ elements.get('fixArmorAugment').checked=false;
+ vm.runInContext('armorEditor=null',ctx);
  assert.equal(elements.get('defenseFallback').checked,true);assert.equal(getState().options.defenseFallback,true);assert.match(elements.get('defenseFallbackMode').textContent,/推荐使用/);assert.match(html,/否则<strong>请保持开启<\/strong>/);
  const fallback=elements.get('defenseFallback'),warning=elements.get('defenseFallbackDialog'),storedBeforeWarning=storage.get('sunbreak-forge-v1');
  fallback.checked=false;fallback.onchange();assert.equal(warning.open,true);assert.equal(elements.get('keepDefenseFallback').focused,true);assert.equal(fallback.checked,true);assert.equal(getState().options.defenseFallback,true);assert.equal(storage.get('sunbreak-forge-v1'),storedBeforeWarning);
@@ -157,12 +179,41 @@ test('页面事件：条件与Mod文件拖入、两种导入、粘贴兼容及�
  fallback.checked=true;fallback.onchange();assert.equal(getState().options.defenseFallback,true);assert.equal(warning.open,false);fallback.checked=false;fallback.onchange();elements.get('confirmDisableDefenseFallback').onclick();assert.equal(getState().options.defenseFallback,false);
  const drop=payload=>({dataTransfer:{types:['Files'],files:[{name:'配装.json',size:JSON.stringify(payload).length,text:async()=>JSON.stringify(payload)}]},preventDefault(){this.prevented=true;},stopPropagation(){}});
  const beforeFile=getState();elements.get('importConfig').onclick();const condition={...beforeFile,skills:[{id:0,level:4}]};const configDrop=drop(C.payload(data,condition));await elements.get('configDialog').ondrop(configDrop);assert.equal(configDrop.prevented,true);assert.deepEqual(getState(),beforeFile);elements.get('applyConfig').onclick();assert.equal(getState().skills[0].level,4);
+ const sim=ctx.ForgeAugmentSim;
+ for(const [mode,seed,pattern] of [['normal',7572,/强制防御收尾/],['skills',1391,/相消，重算预算/],['slots',12792,/与第 .* 步相消/],['stable',1,/预算耗尽|保留满 7 条|连续失败 50 次/]]){
+  const id='Leg:502',roll=sim.roll(sim.createContext(data,id,mode),sim.createRng(seed,10,mode));
+  ctx.pathPiece=E.evaluateArmor(data,{options:{defenseFallback:true}},{id,augmentMode:mode,atoms:roll.atoms});
+  const html=vm.runInContext('armorPathHTML(pathPiece)',ctx);
+  assert.match(html,/查看生成路径/);assert.match(html,pattern);
+  assert.equal((html.match(/<strong>/g)||[]).length,roll.atoms.length);
+  assert.equal((html.match(/<s title=/g)||[]).length,ctx.pathPiece.reachability.path.length-roll.atoms.length);
+  assert.doesNotMatch(html,/<s [^>]+>[^<]*(?:→|未计入|相消|强制防御收尾)/);
+  assert.ok(html.includes('保留 '+roll.atoms.length+' 条，剩余预算 '+(10-roll.cost)+'。'));
+ }
+ // The same skill can be drawn repeatedly. Only the oldest opposite is
+ // removed. This mock replay also tests rejected draws and a group wipe.
+ const gain={category:20,atomId:148,value:1,count:1,cost:15,skillId:6};
+ const def={category:13,atomId:74,attribute:'defense',value:6,count:1,cost:5};
+ ctx.pathPiece={records:1,budget:40,reachability:{status:'reachable',mode:'normal',termination:'failures',path:[
+  def,gain,gain,{...gain,atomId:149,cost:-10,value:-1},{...def,atomId:59,cost:-3,value:-6},
+  {...def,reject:'budget',repeat:50}
+ ]}};
+ const rows=[...vm.runInContext('armorPathHTML(pathPiece)',ctx).matchAll(/<tr><td>(.*?)<\/td><td>(.*?)<\/td><td>(.*?)<\/td><td>(.*?)<\/td><\/tr>/g)];
+ assert.deepEqual(rows.map(m=>m[2].startsWith('<s ')),[true,true,false,true,true,true]);
+ assert.match(rows[1][2],/超会心.*<\/s>/);
+ assert.match(rows[2][2],/<strong>超会心/);
+ assert.match(rows[3][2],/第 2 步相消/);
+ assert.match(rows[4][2],/第 1 步相消/);
+ assert.equal(rows[5][1],'6–55');assert.match(rows[5][2],/<\/s> × 50<small>超出预算/);
+ assert.equal(rows[5][3],'25 → 25');assert.equal(rows[5][4],'1');
  const initial=getState();elements.get('importMod').onclick();assert.equal(elements.get('modDialog').open,true);
  await elements.get('modDialog').ondrop(drop(template));assert.deepEqual(getState(),initial);assert.equal(elements.get('applyModFull').disabled,false);
  elements.get('applyModTemplate').onclick();assert.equal(getState().weaponId,'Bow:427');assert.deepEqual(getState().skills,initial.skills);assert.deepEqual(getState().options,initial.options);assert.equal(elements.get('weaponSelect').value,'Bow:427');assert.equal(JSON.parse(storage.get('sunbreak-forge-v1')).weaponId,'Bow:427');assert.ok(storage.has('sunbreak-forge-mod-template-v1'));
  await elements.get('share').onclick();assert.deepEqual(JSON.parse(clipboard).request,C.normalize(data,{...initial,weaponId:'Bow:427',rampageDecorationId:template.backupList[0].HyakuryuDecoId,weaponConfig:{augment:{mode:'custom',unlocks:7,entries:[{id:1,valueIndex:0},{id:28,valueIndex:0}]},bowgun:-1,insectId:null,switchSkills:require('../dist/weapon-options.js').switchFromTemplate(data,'Bow:427',template)}}));assert.ok(!clipboard.includes('inventoryList'));
  elements.get('modText').value=JSON.stringify(template);elements.get('applyModFull').onclick();assert.equal(getState().weaponId,'Bow:427');assert.equal(getState().skills.length,24);
  ctx.fixtureSolution=solution;ctx.fixtureRequest=request;vm.runInContext('found=[fixtureSolution];activeRequest=fixtureRequest;',ctx);
+ const card=vm.runInContext('renderResult.toString()',ctx);
+ assert.doesNotMatch(card,/相符方式/);assert.match(card,/armorPathHTML/);
  let damageImports=[],damageAdds=[],damageCreates=0;ctx.ForgeDamageUI={create:({catalog})=>{damageCreates++;assert.equal(catalog.monsters.length,79);return {addResult:(q,r,options)=>damageAdds.push(require('../dist/damage.js').importLoadout(data,q,r,options)),importResult:(q,r,options)=>damageImports.push(require('../dist/damage.js').importLoadout(data,q,r,options))};}};ctx.fetch=async url=>({ok:true,json:async()=>String(url).includes('damage-data')?require('../dist/damage-data.json'):data});
  elements.get('results').onclick({target:{closest:selector=>selector==='[data-damage-result]'?{dataset:{damageResult:'0'}}:null}});await new Promise(resolve=>setImmediate(resolve));assert.equal(damageCreates,1);assert.equal(damageImports[0].weaponId,request.weaponId);assert.equal(damageImports[0].skills[228],3);assert.equal(elements.get('damagePage').classList.contains('hidden'),false);elements.get('plannerTab').onclick();assert.equal(elements.get('damagePage').classList.contains('hidden'),true);elements.get('damageTab').onclick();assert.equal(damageCreates,1);elements.get('plannerTab').onclick();
  elements.get('results').onclick({target:{closest:selector=>selector==='[data-damage-compare]'?{dataset:{damageCompare:'0'}}:null}});await new Promise(resolve=>setImmediate(resolve));assert.equal(damageAdds.length,1);assert.equal(damageAdds[0].skills[228],3);assert.equal(damageImports.length,1);
@@ -242,6 +293,15 @@ test('页面事件：条件与Mod文件拖入、两种导入、粘贴兼容及�
  vm.runInContext('openTemplateLocks();',ctx);elements.get('templateLockChoices').querySelectorAll=()=>[{dataset:{templatePart:'head'}},{dataset:{templateAugment:'head'}}];elements.get('applyTemplateLocks').onclick();assert.deepEqual(getState().options.fixedArmors.head.atoms,[]);
  const ordinaryIds=JSON.parse(vm.runInContext("JSON.stringify(atomChoices(data.armors.find(a=>a.id==='Head:502')).map(c=>c.atom.atomId))",ctx));assert.ok(!ordinaryIds.some(id=>[61,70,71,72].includes(id)));
 
+ // Selecting a mode changes available rows without silently replacing old entries.
+ vm.runInContext("openArmor('head')",ctx);
+ const modeControl=elements.get('armorAugmentMode');
+ for(const [mode,hasPenalty,hasMinus] of [['auto',true,true],['normal',false,false],['skills',true,false],['slots',false,true],['stable',false,false]]){
+  modeControl.value=mode;modeControl.onchange();
+  const ids=JSON.parse(vm.runInContext('JSON.stringify(armorEditor.choices.map(c=>c.atom.atomId))',ctx));
+  assert.equal(ids.includes(91),hasPenalty);assert.equal(ids.includes(61),hasMinus);
+ }
+ elements.get('equipmentDialog').close();
  // Importing a share code restores the actual result immediately and preserves the Mod template.
  const shared=await S.encode(data,request,solution),savedTemplate=vm.runInContext('JSON.stringify(modTemplate)',ctx);
  elements.get('importPlan').onclick();assert.equal(elements.get('planDialog').open,true);elements.get('planText').value=shared.token;await elements.get('applyPlan').onclick();

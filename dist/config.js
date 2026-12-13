@@ -12,11 +12,13 @@ function normalize(data,payload){
   const p=o.fixedArmors?.[part];if(!p)continue;
   if(data.armors.find(a=>a.id===p.id)?.part!==part||(p.atoms!==undefined&&(!Array.isArray(p.atoms)||p.atoms.length>7)))throw new Error('固定防具配置无效');
   if(p.atoms===undefined){options.fixedArmors[part]={id:p.id};continue;}
-  options.fixedArmors[part]={id:p.id,atoms:p.atoms.map(a=>{
+  if(p.augmentMode!=null&&!['auto','normal','skills','slots','stable'].includes(p.augmentMode))throw Error('未知防具炼化方式');
+  options.fixedArmors[part]={id:p.id,...(p.augmentMode&&p.augmentMode!=='auto'?{augmentMode:p.augmentMode}:{}),atoms:p.atoms.map(a=>{
    const out={atomId:a.atomId,value:a.value,count:a.count};
    if(!Number.isInteger(a.atomId)||!Number.isInteger(a.value)||!Number.isInteger(a.count)||a.count<1||a.count>7)throw new Error('固定炼化记录无效');
    if(a.skillId!=null){if(!Number.isInteger(a.skillId))throw new Error('炼化技能ID无效');out.skillId=a.skillId;}
    if(a.valueIndex!=null){if(!Number.isInteger(a.valueIndex)||a.valueIndex<0)throw new Error('炼化数值索引无效');out.valueIndex=a.valueIndex;}
+   if(a.fallback!=null&&typeof a.fallback!=='boolean')throw Error('兜底标记非法');
    if(a.fallback===true)out.fallback=true;
    return out;
   })};
@@ -36,6 +38,6 @@ function normalize(data,payload){
 function validateRampageId(data,id){if(id===0||id===0x00100000)return 0;if(!Number.isSafeInteger(id)||!data.rampageDecorations?.some(d=>d.gameId===id))throw new Error('百龙珠ID无效');return id;}
 function rampageLabel(data,request){if(request.rampageDecorationId===undefined)return '未指定（沿用 Mod 模板）';const id=validateRampageId(data,request.rampageDecorationId);return id?data.rampageDecorations.find(d=>d.gameId===id).name:'空置';}
 function compareSkills(a,b){return b.level-a.level||a.id-b.id;}
-function payload(data,request){return {application:'Sunbreak Forge',version:'0.9.8',request:normalize(data,request)};}
+function payload(data,request){return {application:'Sunbreak Forge',version:'0.9.15',request:normalize(data,request)};}
 const api={normalize,payload,compareSkills,validateRampageId,rampageLabel};if(typeof module!=='undefined'&&module.exports)module.exports=api;root.ForgeConfig=api;
 })(globalThis);
