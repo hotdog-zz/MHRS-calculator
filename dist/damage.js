@@ -83,7 +83,7 @@ function normalizeLoadout(data,input){
  const levels={};for(const [id,v]of Object.entries(input.skills||{})){const s=data.skills.find(s=>s.id===+id);check(s&&Number.isInteger(v)&&v>=0&&v<=s.max,'伤害技能等级无效');if(v)levels[id]=v;}
  const config=W.normalize(data,input.weaponId,input.weaponConfig||{...W.defaults(),augment:{mode:'none'}});
  check(config.augment.mode!=='template','请先解析模板中的实际武器炼化');
- return {version:1,source:String(input.source||'手动设置').slice(0,160),weaponId:input.weaponId,weaponConfig:config,rampageDecorationId:C.validateRampageId(data,input.rampageDecorationId??0),skills:levels,resistances:{fire:0,water:0,thunder:0,ice:0,dragon:0,...clone(input.resistances||{})},armors:clone(input.armors||[]),equipment:clone(input.equipment||null),trial:input.trial===undefined?!input.equipment:!!input.trial,warnings:clone(input.warnings||[])};
+ return {version:1,source:String(input.source||'手动设置').slice(0,160),weaponId:input.weaponId,weaponConfig:config,rampageDecorationId:M.checkRampage(data,W.effective(data,{weaponId:input.weaponId,weaponConfig:config}),input.rampageDecorationId??0),skills:levels,resistances:{fire:0,water:0,thunder:0,ice:0,dragon:0,...clone(input.resistances||{})},armors:clone(input.armors||[]),equipment:clone(input.equipment||null),trial:input.trial===undefined?!input.equipment:!!input.trial,warnings:clone(input.warnings||[])};
 }
 function manualLoadout(data,weaponId,skills={}){return normalizeLoadout(data,{weaponId,skills,weaponConfig:{...W.defaults(),augment:{mode:'none'}}});}
 function importLoadout(data,request,result,{template,inventory}={}){
@@ -102,7 +102,7 @@ function importLoadout(data,request,result,{template,inventory}={}){
  delete config.insectKey;
  const totals={...r.totals};if(r.stormsoulConservative){const bonus=(totals[110]||0)>=5?2:1,kinds=new Set();for(const p of r.pieces)for(const s of p.skills||[])if((p.levels[s.skill_id]||0)>0&&s.skill_id!==110)kinds.add(s.skill_id);for(const id of kinds)totals[id]=(totals[id]||0)+bonus;}
  const skills={};for(const s of data.skills)if(totals[s.id]>0)skills[s.id]=Math.min(s.max,totals[s.id]);
- return normalizeLoadout(data,{source:q.options.ownedOnly?'已有装备配装结果':'配装工房结果',weaponId:r.weaponId,weaponConfig:config,rampageDecorationId:q.options.ownedOnly?(item?.HyakuryuDecoId||0):(q.rampageDecorationId??item?.HyakuryuDecoId??0),skills,resistances:r.resistances,armors:r.pieces.map(p=>({id:p.id,name:p.name})),equipment:{armors:r.pieces.map(p=>({id:p.id,name:p.name,part:p.part,slots:p.slots,levels:p.levels,atoms:p.atoms})),charm:r.charm,decorations:r.decorations},trial:false,warnings:[]});
+ return normalizeLoadout(data,{source:q.options.ownedOnly?'已有装备配装结果':'配装工房结果',weaponId:r.weaponId,weaponConfig:config,rampageDecorationId:q.options.ownedOnly?(item?.HyakuryuDecoId||0):M.selectedRampage(q,item?template:null),skills,resistances:r.resistances,armors:r.pieces.map(p=>({id:p.id,name:p.name})),equipment:{armors:r.pieces.map(p=>({id:p.id,name:p.name,part:p.part,slots:p.slots,levels:p.levels,atoms:p.atoms})),charm:r.charm,decorations:r.decorations},trial:false,warnings:[]});
 }
 function context(raw={}){
  const c={...defaults(),...clone(raw)};
@@ -203,7 +203,7 @@ function panels(data,catalog,loadout,rawContext,options={}){
  return {attack,affinity:cap(affinity,-100,100),affinityUncapped:affinity,element,elementType,sharpness,resistances,weapon:w,barrel,burst:b,mode,conversion,rawDetails:{native:base.attack,augments:w.attack-base.attack,barrelNative:nativeAttack,skillRate,flat,weaponRaw}};
 }
 function target(catalog,c){
- if(c.customHitzones){const hitzones={};for(const key of ['cut','impact','shot','fire','water','thunder','ice','dragon'])hitzones[key]=finite(+c.customHitzones[key],'自定义肉质',0,1000);return {name:'自定义目标',partName:'自定义部位',phaseLabel:'自定义',hitzones,rageMultiplier:c.enraged?+(c.customRage||1):1};}
+ if(c.customHitzones){const hitzones={};for(const key of ['cut','impact','shot','fire','water','thunder','ice','dragon'])hitzones[key]=finite(+c.customHitzones[key],'自定义肉质',0,1000);return {name:'自定义目标',partName:'自定义部位',phaseLabel:'自定义',hitzones,rageMultiplier:c.enraged?finite(+(c.customRage??1),'自定义怒态倍率',0,10):1};}
  const monster=catalog.monsters.find(m=>m.id===c.monsterId);check(monster,'请选择怪物');const part=monster.parts.find(p=>p.id===+c.partId);check(part,'请选择有效部位');const phase=part.phases.find(p=>p.index===+c.phase);check(phase,'请选择部位状态');
  return {monster,name:monster.name,partName:part.name,phaseLabel:phase.label,hitzones:phase.hitzones,rageMultiplier:c.enraged?monster.rage.incomingDamageMultiplier:1};
 }

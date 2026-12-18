@@ -1,0 +1,327 @@
+{
+  "application": "Sunbreak Forge",
+  "version": "0.8.0-experimental",
+  "request": {
+    "weaponId": "Bow:312",
+    "skills": [
+      {
+        "id": 13,
+        "level": 1
+      }
+    ],
+    "options": {
+      "sex": "FemaleOnly",
+      "rank": "Master",
+      "augment": true,
+      "deleteSkills": true,
+      "defenseFallback": true,
+      "noCharm": true,
+      "searchMode": "time",
+      "seconds": 45,
+      "limit": 3,
+      "fixedArmors": {},
+      "augmentLimits": {}
+    }
+  },
+  "result": {
+    "weaponId": "Bow:312",
+    "armors": [
+      {
+        "id": "Head:300",
+        "atoms": [
+          {
+            "atomId": 69,
+            "value": 3,
+            "count": 1,
+            "valueIndex": 0,
+            "attribute": "defense"
+          },
+          {
+            "atomId": 69,
+            "value": 3,
+            "count": 1,
+            "valueIndex": 0,
+            "attribute": "defense"
+          },
+          {
+            "atomId": 69,
+            "value": 3,
+            "count": 1,
+            "valueIndex": 0,
+            "attribute": "defense"
+          },
+          {
+            "atomId": 69,
+            "value": 3,
+            "count": 1,
+            "valueIndex": 0,
+            "attribute": "defense"
+          },
+          {
+            "atomId": 69,
+            "value": 3,
+            "count": 1,
+            "valueIndex": 0,
+            "attribute": "defense"
+          },
+          {
+            "atomId": 148,
+            "value": 1,
+            "count": 1,
+            "skillId": 0
+          }
+        ]
+      },
+      {
+        "id": "Chest:349",
+        "atoms": [
+          {
+            "atomId": 69,
+            "value": 3,
+            "count": 1,
+            "valueIndex": 0,
+            "attribute": "defense",
+            "fallback": false
+          },
+          {
+            "atomId": 69,
+            "value": 3,
+            "count": 1,
+            "valueIndex": 0,
+            "attribute": "defense",
+            "fallback": false
+          },
+          {
+            "atomId": 69,
+            "value": 3,
+            "count": 1,
+            "valueIndex": 0,
+            "attribute": "defense",
+            "fallback": false
+          },
+          {
+            "atomId": 69,
+            "value": 3,
+            "count": 1,
+            "valueIndex": 0,
+            "attribute": "defense",
+            "fallback": false
+          },
+          {
+            "atomId": 69,
+            "value": 3,
+            "count": 1,
+            "valueIndex": 0,
+            "attribute": "defense",
+            "fallback": false
+          },
+          {
+            "atomId": 73,
+            "value": 11,
+            "count": 1,
+            "valueIndex": 2,
+            "attribute": "defense",
+            "fallback": false
+          },
+          {
+            "atomId": 74,
+            "value": 20,
+            "valueIndex": 2,
+            "attribute": "defense",
+            "count": 1,
+            "fallback": true
+          }
+        ]
+      },
+      {
+        "id": "Arm:345",
+        "atoms": [
+          {
+            "atomId": 69,
+            "value": 3,
+            "count": 1,
+            "valueIndex": 0,
+            "attribute": "defense",
+            "fallback": false
+          },
+          {
+            "atomId": 69,
+            "value": 3,
+            "count": 1,
+            "valueIndex": 0,
+            "attribute": "defense",
+            "fallback": false
+          },
+          {
+            "atomId": 69,
+            "value": 3,
+            "count": 1,
+            "valueIndex": 0,
+            "attribute": "defense",
+            "fallback": false
+          },
+          {
+            "atomId": 69,
+            "value": 3,
+            "count": 1,
+            "valueIndex": 0,
+            "attribute": "defense",
+            "fallback": false
+          },
+          {
+            "atomId": 69,
+            "value": 3,
+            "count": 1,
+            "valueIndex": 0,
+            "attribute": "defense",
+            "fallback": false
+          },
+          {
+            "atomId": 73,
+            "value": 11,
+            "count": 1,
+            "valueIndex": 2,
+            "attribute": "defense",
+            "fallback": false
+          },
+          {
+            "atomId": 74,
+            "value": 20,
+            "valueIndex": 2,
+            "attribute": "defense",
+            "count": 1,
+            "fallback": true
+          }
+        ]
+      },
+      {
+        "id": "Waist:381",
+        "atoms": [
+          {
+            "atomId": 69,
+            "value": 3,
+            "count": 1,
+            "valueIndex": 0,
+            "attribute": "defense",
+            "fallback": false
+          },
+          {
+            "atomId": 69,
+            "value": 3,
+            "count": 1,
+            "valueIndex": 0,
+            "attribute": "defense",
+            "fallback": false
+          },
+          {
+            "atomId": 69,
+            "value": 3,
+            "count": 1,
+            "valueIndex": 0,
+            "attribute": "defense",
+            "fallback": false
+          },
+          {
+            "atomId": 69,
+            "value": 3,
+            "count": 1,
+            "valueIndex": 0,
+            "attribute": "defense",
+            "fallback": false
+          },
+          {
+            "atomId": 69,
+            "value": 3,
+            "count": 1,
+            "valueIndex": 0,
+            "attribute": "defense",
+            "fallback": false
+          },
+          {
+            "atomId": 73,
+            "value": 11,
+            "count": 1,
+            "valueIndex": 2,
+            "attribute": "defense",
+            "fallback": false
+          },
+          {
+            "atomId": 74,
+            "value": 20,
+            "valueIndex": 2,
+            "attribute": "defense",
+            "count": 1,
+            "fallback": true
+          }
+        ]
+      },
+      {
+        "id": "Leg:305",
+        "atoms": [
+          {
+            "atomId": 69,
+            "value": 3,
+            "count": 1,
+            "valueIndex": 0,
+            "attribute": "defense",
+            "fallback": false
+          },
+          {
+            "atomId": 69,
+            "value": 3,
+            "count": 1,
+            "valueIndex": 0,
+            "attribute": "defense",
+            "fallback": false
+          },
+          {
+            "atomId": 69,
+            "value": 3,
+            "count": 1,
+            "valueIndex": 0,
+            "attribute": "defense",
+            "fallback": false
+          },
+          {
+            "atomId": 69,
+            "value": 3,
+            "count": 1,
+            "valueIndex": 0,
+            "attribute": "defense",
+            "fallback": false
+          },
+          {
+            "atomId": 69,
+            "value": 3,
+            "count": 1,
+            "valueIndex": 0,
+            "attribute": "defense",
+            "fallback": false
+          },
+          {
+            "atomId": 73,
+            "value": 11,
+            "count": 1,
+            "valueIndex": 2,
+            "attribute": "defense",
+            "fallback": false
+          },
+          {
+            "atomId": 74,
+            "value": 20,
+            "valueIndex": 2,
+            "attribute": "defense",
+            "count": 1,
+            "fallback": true
+          }
+        ]
+      }
+    ],
+    "charm": {
+      "empty": true,
+      "skills": [],
+      "slots": []
+    },
+    "decorations": []
+  }
+}

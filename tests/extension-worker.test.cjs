@@ -27,7 +27,7 @@ test('候选补全Worker分三页验证230种双一孔组合，仅返回轻量�
  }finally{await w.terminate();}
 });
 test('真实Worker复用兼容Bow极限方案，并在一个资源组内补全全部D候选',async()=>{
- const saved=require('../benchmarks/generic-substitutions-0.7.3/Bow312-one-D-template.json'),seed=E.validateResult(D,saved.request,saved.result),ids=X.configuration(D,saved.request,{}).skills,out=await X.create({data:D,request:saved.request,config:{skills:ids,seconds:10,limit:1},initialResults:[seed],createWorker:makeWorker}).promise;
+ const saved=require('./Bow312-one-D-template.json'),seed=E.validateResult(D,saved.request,saved.result),ids=X.configuration(D,saved.request,{}).skills,out=await X.create({data:D,request:saved.request,config:{skills:ids,seconds:10,limit:1},initialResults:[seed],createWorker:makeWorker}).promise;
  assert.deepEqual(out.errors,[]);assert.equal(out.reason,'limit');const group=X.resourceGroups(D,saved.request,out.entries).find(g=>g.tokens.includes('D'));assert.ok(group);const choices=[...X.substitutions(D,saved.request,group,ids)].filter(e=>!e.checkpoint);assert.equal(choices.length,31);for(const e of choices)E.validateResult(D,saved.request,e.result);
 });
 test('候选Worker按所选技能筛选双孔组合，仍保留与未选技能的联动',async()=>{

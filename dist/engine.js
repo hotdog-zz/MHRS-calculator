@@ -662,6 +662,17 @@ function packDecorations(containers,decorations){
  for(const d of items){const candidates=slots.filter(s=>s.decorationId===null&&s.level>=d.slot).sort((a,b)=>a.level-b.level);if(!candidates.length)throw new Error('实际孔位无法容纳珠子');candidates[0].decorationId=d.id;}
  return slots;
 }
+// Qurious tables pad missing slots with zeros. Keep imported records intact for sharing.
+function charmSlots(slots){
+ let n=slots.length;
+ while(n>0&&slots[n-1]===0)n--;
+ return n===slots.length?slots:slots.slice(0,n);
+}
+function sameCharmSlots(a,b){
+ if(a.length>3||b.length>3)return false;
+ const left=charmSlots(a),right=charmSlots(b);
+ return left.length===right.length&&left.every((level,i)=>level===right[i]);
+}
 function validateCharm(data,c){
  if(!c||!Array.isArray(c.skills)||!Array.isArray(c.slots)||c.skills.length<1||c.skills.length>2||new Set(c.skills.map(s=>s.skill_id)).size!==c.skills.length)throw new Error('护石技能结构非法');
  if(c.fixed){const f=data.fixedCharms.find(x=>x.id===c.id);if(!f||JSON.stringify(f.skills)!==JSON.stringify(c.skills)||JSON.stringify(f.slots)!==JSON.stringify(c.slots))throw new Error('固定护石数据不符');return;}
@@ -670,13 +681,13 @@ function validateCharm(data,c){
  c.skills.forEach((s,i)=>{const levels=i===0?[...rows[i].first,...rows[i].missed]:rows[i].second;if(!levels.some(x=>x.level===s.level&&x.weight>0))throw new Error('护石技能等级非法');});
  const chance=secondChance(data.melding,method,rows[0].grade);if((c.skills.length===2&&chance===0)||(c.skills.length===1&&chance===100))throw new Error('护石第二技能概率为零');
  const shapes=method.pattern==='AlchemyHaki'||method.pattern==='AlchemyEnkan'?data.melding.quriousSlots.filter(s=>s.weight>0).map(s=>s.slots):ordinarySlotShapes(data.melding,method,rows[0].grade,rows[1]?.grade||'None');
- if(!shapes.some(s=>JSON.stringify(s)===JSON.stringify(c.slots)))throw new Error('护石孔位不在该技能档位的合法支持中');
+ if(!shapes.some(s=>sameCharmSlots(s,c.slots)))throw new Error('护石孔位不在该技能档位的合法支持中');
 }
 function atomSignature(atoms){
  const map=new Map();for(const t of atoms||[]){const key=[t.atomId,t.skillId??'',t.value,t.valueIndex??0].join(':');map.set(key,(map.get(key)||0)+t.count);}
  return JSON.stringify([...map].sort((a,b)=>a[0].localeCompare(b[0])));
 }
-function charmSignature(c){const signature=[c?.empty===true,c?.fixed?c.id:null,c?.method||null,c?.skills?.map(s=>[s.skill_id,s.level]),c?.slots];if(c?.ownedKey)signature.push(c.ownedKey);return JSON.stringify(signature);}
+function charmSignature(c){const signature=[c?.empty===true,c?.fixed?c.id:null,c?.method||null,c?.skills?.map(s=>[s.skill_id,s.level]),c?.slots&&charmSlots(c.slots)];if(c?.ownedKey)signature.push(c.ownedKey);return JSON.stringify(signature);}
 function validateArmorSelection(data,request,piece){
  const a=data.armors.find(a=>a.id===piece?.id);if(!a)throw new Error('未知防具');
  if((request.options?.sex==='MaleOnly'&&a.sex==='FemaleOnly')||(request.options?.sex==='FemaleOnly'&&a.sex==='MaleOnly'))throw new Error('防具性别不符');
@@ -1198,10 +1209,10 @@ function sameArmorPanel(a,b){
 }
 // A suffix DP proves only that a sum is possible, never that a multiset is
 // drawable. Enumerate all matching multiset identities within the work limit.
-function equivalentGroup(rows,target,specialZero=false){
+function equivalentGroup(rows,target,specialZero=false,saturate=false){
  const memo=new Map();
  function possible(start,n,left){
-  if(!n)return left===0;
+  if(!n)return left===0||(saturate&&left<0);
   if(start>=rows.length)return false;
   const key=start+'/'+n+'/'+left;
   if(!memo.has(key)){
@@ -1212,7 +1223,7 @@ function equivalentGroup(rows,target,specialZero=false){
   return memo.get(key);
  }
  function* variants(n,left=target,start=0){
-  if(!n){if(!left)yield [];return}
+  if(!n){if(!left||(saturate&&left<0))yield [];return}
   for(let i=start;i<rows.length;i++){
    const r=rows[i];
    if(possible(i,n-1,left-r.value))for(const rest of variants(n-1,left-r.value,i))yield [r,...rest];
@@ -1222,7 +1233,7 @@ function equivalentGroup(rows,target,specialZero=false){
   for(const rows of variants(n))if(!specialZero||!n||rows.some(r=>r.special))yield rows;
  }};
 }
-function equivalentArmors(data,request,piece,{limit=6,maxMs=900,maxChecks=800,deep=false,first=false,excludeMode}={}){
+function equivalentArmors(data,request,piece,{limit=6,maxMs=900,maxChecks=800,deep=false,first=false,excludeMode,allowOverflow=true}={}){
  const end=Date.now()+maxMs,target=armorPanel(data,piece),a=data.armors.find(x=>x.id===piece.id);
  const options=request.options||{},fixed=options.fixedArmors?.[a.part];
  const mode=piece.augmentMode||fixed?.augmentMode||'auto';
@@ -1245,13 +1256,14 @@ function equivalentArmors(data,request,piece,{limit=6,maxMs=900,maxChecks=800,de
  const groups=[],original=atomSignature(piece.atoms),from=new Map();
  const key=t=>[t.atomId,t.value,t.valueIndex??0,t.skillId??''].join('/');
  for(const t of piece.atoms)from.set(key(t),(from.get(key(t))||0)+t.count);
- function group(rows,delta){
+ function group(rows,delta,saturate=false){
   const choices=rows.flatMap(r=>r.values.filter(v=>v.weight>0).map(v=>({atomId:r.id,value:v.value,valueIndex:v.value_index,count:1,cost:r.cost,special:r.category===15})));
   choices.sort((x,y)=>Number(from.has(key(y)))-Number(from.has(key(x)))||x.cost-y.cost);
-  groups.push(equivalentGroup(choices,delta,delta===0));
+  groups.push(equivalentGroup(choices.filter(r=>!saturate||r.value<=delta),delta,delta===0,saturate));
  }
  const points=sum(target.slots)-sum(a.slots);
- if(points)group(pool.filter(r=>r.category===19),points);
+ // Only a capped panel can hide extra growth. Each draw must still fit the original slots.
+ if(points)group(pool.filter(r=>r.category===19),points,allowOverflow&&sum(target.slots)===12);
  for(const k of RESISTANCE_KEYS){
   const delta=target.finalResistances[k]-a.resistances[k];
   // A special -7 and ordinary resistance are separate cancellation groups.
@@ -1345,7 +1357,7 @@ function validateGenerated(data,request,result,deadline){
   const canTry=a&&!attempted.has(id)&&!a.ownedMetrics&&!request.options.fixedArmors?.[a.part]?.atoms&&Date.now()<deadline;
   if(!canTry){if(failure)throw failure;return checked}
   attempted.add(id);
-  const alternative=equivalentArmors(data,request,p,{maxMs:Math.min(10,deadline-Date.now()),maxChecks:28,limit:1,first:true}).items[0];
+  const alternative=equivalentArmors(data,request,p,{maxMs:Math.min(10,deadline-Date.now()),maxChecks:28,limit:1,first:true,allowOverflow:false}).items[0];
   if(!alternative){if(failure)throw failure;continue}
   current={...current,armors:current.armors.map(x=>x.id===id?{...x,atoms:alternative.atoms}:x),
    _freeArmors:current._freeArmors?.filter(x=>x.id!==id)};
@@ -1378,9 +1390,12 @@ function validateResult(data,request,result){
   pieces.push(evaluated);
  }
  if(result.charm?.empty){if(!request.options?.noCharm||result.charm.skills.length||result.charm.slots.length)throw new Error('空护石状态非法');}
- else validateCharm(data,result.charm);
+ else {
+  if(request.options?.noCharm)throw new Error('已选择不使用护石，方案中不能包含护石');
+  validateCharm(data,result.charm);
+ }
  if(request.options?.fixedCharm&&charmSignature(request.options.fixedCharm)!==charmSignature(result.charm))throw new Error('固定护石被改变');
- for(const s of result.charm.skills)add(s.skill_id,s.level);containers.push({id:'charm',slots:result.charm.slots});
+ for(const s of result.charm.skills)add(s.skill_id,s.level);containers.push({id:'charm',slots:charmSlots(result.charm.slots)});
  const ds=result.decorations.map(x=>{const d=data.decorations.find(d=>d.id===x.id);if(!d||!Number.isInteger(x.count)||x.count<=0)throw new Error('珠子不存在或数量非法');for(const s of d.skills)add(s.skill_id,s.level*x.count);return {d,count:x.count};});
  const placement=packDecorations(containers,ds);
  for(const r of request.skills)if((totals[r.id]||0)<r.level)throw new Error('目标技能未满足：'+skillIndex.get(r.id).name);
@@ -1782,6 +1797,6 @@ async function search(data,request,highs,progress=()=>{},execution={}){
   note:'双Worker互补候选搜索；限时模式持续优化所选指标，超时不排除未证明最优的组合。所有结果独立校验。时限内不保证全局最优。风雷合一额外加成未计入。'};
 }
 
-const api={equivalentArmors,armorPanel,sameArmorPanel,validateGenerated,armorFrontier,metric,potential,objectiveBound,candidateScorer,rankElite,stageDeadline,AUGMENT_MODES,modeAllowed,resistanceScore,isResistanceOrder,persistentSolver,excludeDefenseCancellation,HUNTER_DEFENSE,equipmentStats,balanceResistances,modelSeed,fallbackSummary,orderedAtoms,fallbackEffects,finishFreeArmor,excludeFreePattern,completeCountDefense,canFailOrdinaryDraw,isDedicatedFallback,isOrdinaryAtom,validateArmorSelection,PARTS,PART_NAMES,METHOD_NAMES,upgradeSlots,caps,ordinarySlotShapes,generateCharms,equivalentScore,buildModel,reconstruct,validateResult,validateCharm,validateRequest,packDecorations,fallbackEffect,splitFallback,applySearchObjective,resultIdentity,validateRestrictions,evaluateArmor,atomSignature,charmSignature,compareResults,unusedSlotScore,search};
+const api={equivalentArmors,armorPanel,sameArmorPanel,validateGenerated,armorFrontier,metric,potential,objectiveBound,candidateScorer,rankElite,stageDeadline,AUGMENT_MODES,modeAllowed,resistanceScore,isResistanceOrder,persistentSolver,excludeDefenseCancellation,HUNTER_DEFENSE,equipmentStats,balanceResistances,modelSeed,fallbackSummary,orderedAtoms,fallbackEffects,finishFreeArmor,excludeFreePattern,completeCountDefense,canFailOrdinaryDraw,isDedicatedFallback,isOrdinaryAtom,validateArmorSelection,PARTS,PART_NAMES,METHOD_NAMES,upgradeSlots,caps,ordinarySlotShapes,generateCharms,equivalentScore,buildModel,reconstruct,validateResult,validateCharm,charmSlots,sameCharmSlots,validateRequest,packDecorations,fallbackEffect,splitFallback,applySearchObjective,resultIdentity,validateRestrictions,evaluateArmor,atomSignature,charmSignature,compareResults,unusedSlotScore,search};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;root.ForgeEngine=api;
 })(globalThis);

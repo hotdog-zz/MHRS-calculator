@@ -207,8 +207,14 @@ async function analyze(originalData,originalRequest,highs,config,progress=()=>{}
  const cfg=configuration(originalData,originalRequest,config),started=Date.now(),deadline=started+cfg.seconds*1000,ctx=context(originalData,originalRequest,inventory),stock=originalRequest.options?.ownedOnly?(inventory?.byKey?inventory:I.parse(originalData,inventory)):null;
  const verify=r=>stock?I.validateResult(originalData,stock,originalRequest,r):E.validateResult(originalData,originalRequest,r),frontier=[],bones=[],seenBones=new Set(),attempts=[];
  let baseline=null,limited=false,firstSkeletonMs=null,firstExtensionMs=null;
+ // Unconfirmed paths cannot displace confirmed vectors or consume the group limit.
+ const pendingEntries=[];
  const emit=input=>{
   const result=verify(input),v=vector(originalData,originalRequest,result,cfg.skills);
+  if(!result.verified){
+   if(sum(Object.values(v)))retain(originalData,originalRequest,pendingEntries,{id:key(v),vector:v,result},cfg.limit);
+   return result;
+  }
   if(!baseline||result.defense>baseline.defense)baseline=result;
   if(sum(Object.values(v))){
    const entry={id:key(v),vector:v,result},before=new Set(frontier.map(e=>resourceKey(originalData,originalRequest,e)));
@@ -286,7 +292,7 @@ async function analyze(originalData,originalRequest,highs,config,progress=()=>{}
   }
  }
  const impossible=!bones.length&&global.fullModelInfeasible;
- return {entries:frontier,baseline,complete:impossible,reason:limited?'limit':Date.now()>=deadline?'deadline':'skeletons-finished',elapsedMs:Date.now()-started,attempts,skills:cfg.skills,scope:'resource-skeletons',stats:{skeletons:bones.length,localJobs:jobs,firstSkeletonMs,firstExtensionMs,direction:execution.profile==='alternate'?'positive':'slots'},skeletons:bones.map(b=>({profile:b.profile,direction:b.direction}))};
+ return {entries:frontier,pendingEntries,baseline,complete:!pendingEntries.length&&impossible,reason:limited?'limit':Date.now()>=deadline?'deadline':'skeletons-finished',elapsedMs:Date.now()-started,attempts,skills:cfg.skills,scope:'resource-skeletons',stats:{skeletons:bones.length,localJobs:jobs,firstSkeletonMs,firstExtensionMs,direction:execution.profile==='alternate'?'positive':'slots'},skeletons:bones.map(b=>({profile:b.profile,direction:b.direction}))};
 }
 // These are finite, verified unions, never a claim about a Cartesian product.
 function group(data,entries){
@@ -309,15 +315,19 @@ function group(data,entries){
 }
 function create({data,request,config,inventory,initialResults=[],createWorker,onProgress=()=>{},workerCount=2}){
  const cfg=configuration(data,request,config),ctx=context(data,request,inventory),stock=request.options?.ownedOnly?(inventory?.byKey?inventory:I.parse(data,inventory)):null;
- const frontier=[],workers=[],responses=[],finished=new Set(),errors=[],resourceCounts=new Map(),started=Date.now();let settled=false,initializing=true,timer,resolvePromise,baseline=null;
+ const frontier=[],pendingEntries=[],workers=[],responses=[],finished=new Set(),errors=[],resourceCounts=new Map(),started=Date.now();let settled=false,initializing=true,timer,resolvePromise,baseline=null;
  const promise=new Promise(resolve=>{resolvePromise=resolve;});
- async function finish(reason){if(settled)return;settled=true;clearTimeout(timer);await Promise.allSettled(workers.map(w=>{try{return w.terminate();}catch{}}));resolvePromise({entries:frontier,baseline,complete:!['limit','cancel'].includes(reason)&&responses.some(r=>r.complete)&&!errors.length,reason,errors,elapsedMs:Date.now()-started,skills:cfg.skills,scope:'resource-skeletons',stats:{skeletons:sum([...resourceCounts.values()]),workers:responses.map(r=>r.stats||null)}});}
+ async function finish(reason){if(settled)return;settled=true;clearTimeout(timer);await Promise.allSettled(workers.map(w=>{try{return w.terminate();}catch{}}));resolvePromise({entries:frontier,pendingEntries,baseline,complete:!pendingEntries.length&&!['limit','cancel'].includes(reason)&&responses.some(r=>r.complete)&&!errors.length,reason,errors,elapsedMs:Date.now()-started,skills:cfg.skills,scope:'resource-skeletons',stats:{skeletons:sum([...resourceCounts.values()]),workers:responses.map(r=>r.stats||null)}});}
  const verify=r=>stock?I.validateResult(data,stock,request,r):E.validateResult(data,request,r);
- function accept(entry){if(settled)return;const result=verify(entry.result),v=vector(data,request,result,cfg.skills);if(key(v)!==key(entry.vector))throw new Error('扩展技能增量不匹配');if(sum(Object.values(v))&&retain(data,request,frontier,{id:key(v),vector:v,result},cfg.limit)){onProgress({phase:'frontier',entries:frontier.slice(),elapsedMs:Date.now()-started});if(new Set(frontier.map(e=>resourceKey(data,request,e))).size>=cfg.limit)finish('limit');}}
+ function accept(entry){if(settled)return;const result=verify(entry.result),v=vector(data,request,result,cfg.skills);if(key(v)!==key(entry.vector))throw new Error('扩展技能增量不匹配');if(!result.verified){
+   if(sum(Object.values(v)))retain(data,request,pendingEntries,{id:key(v),vector:v,result},cfg.limit);
+   return;
+  }
+  if(sum(Object.values(v))&&retain(data,request,frontier,{id:key(v),vector:v,result},cfg.limit)){onProgress({phase:'frontier',entries:frontier.slice(),elapsedMs:Date.now()-started});if(new Set(frontier.map(e=>resourceKey(data,request,e))).size>=cfg.limit)finish('limit');}}
  function done(index,response,error){if(finished.has(index)||settled)return;finished.add(index);if(error)errors.push(error);if(response)responses.push(response);if(response?.complete&&!errors.length){finish('exhausted');return;}if(!initializing&&finished.size===workers.length)finish('done');}
  for(let index=0;index<Math.max(1,Math.min(2,workerCount));index++){
   if(settled)break;let current;
-  try{const w=current=createWorker(index);workers.push(w);w.onmessage=e=>{if(settled)return;const p=e.data;try{if(p.phase==='extension')accept(p.entry);else if(p.phase==='done'){for(const entry of p.response.entries)accept(entry);if(p.response.baseline){const r=verify(p.response.baseline);if(!baseline||r.defense>baseline.defense)baseline=r;}done(index,p.response);}else if(p.phase==='error')done(index,null,p.message);else {if(p.phase==='skeleton')resourceCounts.set(index,p.count);onProgress({...p,workerIndex:index,skeletonCount:sum([...resourceCounts.values()])});}}catch(error){done(index,null,error.message);w.terminate();}};w.onerror=e=>done(index,null,e.message||'分析线程异常');w.postMessage({data,request,config:cfg,...(stock?{inventory:stock.raw}:{}),execution:{profile:index?'alternate':'balanced',seed:index*1009,initialResults}});}catch(error){errors.push(error.message);if(current){finished.add(index);try{current.terminate();}catch{}}}
+  try{const w=current=createWorker(index);workers.push(w);w.onmessage=e=>{if(settled)return;const p=e.data;try{if(p.phase==='extension')accept(p.entry);else if(p.phase==='done'){for(const entry of [...p.response.entries,...(p.response.pendingEntries||[])])accept(entry);if(p.response.baseline){const r=verify(p.response.baseline);if(r.verified&&(!baseline||r.defense>baseline.defense))baseline=r;}done(index,p.response);}else if(p.phase==='error')done(index,null,p.message);else {if(p.phase==='skeleton')resourceCounts.set(index,p.count);onProgress({...p,workerIndex:index,skeletonCount:sum([...resourceCounts.values()])});}}catch(error){done(index,null,error.message);w.terminate();}};w.onerror=e=>done(index,null,e.message||'分析线程异常');w.postMessage({data,request,config:cfg,...(stock?{inventory:stock.raw}:{}),execution:{profile:index?'alternate':'balanced',seed:index*1009,initialResults}});}catch(error){errors.push(error.message);if(current){finished.add(index);try{current.terminate();}catch{}}}
  }
  initializing=false;
  if(settled)return {promise,cancel:()=>finish('cancel')};

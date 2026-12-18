@@ -14,7 +14,13 @@ test('成品防御填满预算后仍能提取真实余量，固定炼化不会�
  const fixed={...request,options:{...request.options,fixedArmors:{head:armors[0]}}};assert.equal(E.atomSignature(X.coreArmors(data,fixed,r)[0].atoms),E.atomSignature(armors[0].atoms));assert.equal(X.resources(data,fixed,r).pieces[0].freeRecords,0);
 });
 test('03为零禁止D词条，为一可从防御填充中释放预算新增技能',async()=>{
- const {data,request}=fixture();Object.assign(data.armors[0],{pool:1,budget:6});data.atoms=[{pool:1,id:69,category:13,cost:2,values:[{value:1,value_index:0,weight:100}]},{pool:1,id:144,category:20,cost:3,values:[{value:1,value_index:0,weight:100}]}];request.options.augmentLimits.head=0;
+ const {data,request}=fixture(),stock=require('../dist/data.json');
+ // Use a complete lottery so the released resource has a verifiable path.
+ Object.assign(data.armors[0],{pool:6,budget:10});
+ data.atoms=stock.atoms.filter(r=>r.pool===6);
+ data.augmentationLottery=stock.augmentationLottery;
+ data.skills.push({id:2,name:'高费对照',max:1,cost:15});
+ request.options.augmentLimits.head=0;
  let out=await X.analyze(data,request,highs,{skills:[1],seconds:2,limit:10});assert.equal(out.entries.length,0);
  request.options.augmentLimits.head=1;out=await X.analyze(data,request,highs,{skills:[1],seconds:2,limit:10});assert.ok(out.entries.some(e=>e.vector[1]===1));for(const e of out.entries){E.validateResult(data,request,e.result);assert.ok(e.result.pieces[0].additions<=1);}
 });
@@ -55,7 +61,7 @@ test('组数较小时先发现双一孔组合，库存不足也不会虚构第�
  X.socketExtensions(data,request,base,[1],r=>entries.push(r),Date.now()+1000,60,r=>{if(r.decorations.some(d=>d.count>1))throw Error('库存不足');return E.validateResult(data,request,r);});assert.equal(entries.length,1);assert.equal(entries[0].unusedSlots.length,1);
 });
 test('实际Bow312双一孔方案可得防御加二以及跨技能组合，所有方案仍满足24项目标',()=>{
- const D=require('../dist/data.json'),saved=require('../benchmarks/socket-pairs-0.7.2/known-two-sockets.json'),r=E.validateResult(D,saved.request,saved.result),ids=[223,59,55,65,56,75],entries=[];
+ const D=require('../dist/data.json'),saved=require('./known-two-sockets.json'),r=E.validateResult(D,saved.request,saved.result),ids=[223,59,55,65,56,75],entries=[];
  assert.deepEqual(r.unusedSlots,[1,1]);X.socketExtensions(D,saved.request,r,ids,a=>{const v=X.vector(D,saved.request,a,ids);X.insert(entries,{id:X.key(v),vector:v,result:a});},Date.now()+3000,60);
  assert.ok(entries.some(e=>e.vector[55]===2));assert.ok(entries.some(e=>e.vector[55]===1&&e.vector[223]===1));assert.ok(entries.every(e=>E.validateResult(D,saved.request,e.result).unusedSlots.length===0));assert.deepEqual(X.group(D,entries).map(g=>g.tokens),[['H','H']]);
 });

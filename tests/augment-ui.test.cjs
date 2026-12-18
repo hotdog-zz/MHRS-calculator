@@ -8,6 +8,7 @@ test('模拟页搜索后立即选择匹配防具，发送精简数据，分页�
  const {ctx,elements:e,workers}=page();ctx.ForgeSimUI.initialize(D);e.get('simArmorSearch').value='原初';e.get('simArmorSearch').oninput();assert.equal(e.get('simArmor').value,'Head:502');
  e.get('simStart').onclick();assert.equal(workers.length,1);const w=workers[0],sent=w.sent[0];assert.equal(sent.data.armors.length,1);assert.equal(sent.data.weapons,undefined);assert.equal(ctx.ForgeSimUI.isRunning(),true);assert.equal(e.get('simStart').disabled,true);
  const b=S.createBatch(D,sent.config);while(!b.step()){}w.onmessage({data:{type:'done',...b.snapshot(),elapsedMs:100,total:100,page:0,rows:b.keep.rows().slice(0,25)}});assert.equal(ctx.ForgeSimUI.isRunning(),false);assert.equal((e.get('simList').innerHTML.match(/<article/g)||[]).length,25);assert.equal(e.get('simPageInfo').textContent,'1 / 4');
+ assert.match(e.get('simStats').innerHTML,/抽选舍弃/);assert.match(e.get('simStats').innerHTML,/超预算/);
  e.get('simNext').onclick();assert.equal(w.sent.at(-1).page,1);e.get('simViewSort').value='frequency';e.get('simViewSort').onchange();assert.equal(w.sent.at(-1).sort,'frequency');
  e.get('simClear').onclick();assert.equal(w.terminated,true);assert.equal(e.get('simList').innerHTML,'');w.onmessage({data:{type:'error',message:'late'}});assert.equal(e.get('simError').textContent,'');
 });

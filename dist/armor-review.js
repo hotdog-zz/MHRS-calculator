@@ -57,7 +57,19 @@ function create(data,makeWorker=browserWorker){
  return {check,stop,alternatives:(request,piece,excludeMode)=>check(request,piece,undefined,true,excludeMode)};
 }
 const pending=r=>r.pieces.some(p=>p.reachability?.status==='unknown');
+// A worker confirmation is valid only for this live result and the exact roll
+// inputs revalidated at export. A JSON flag or a serialized path grants nothing.
+const reviewed=new WeakMap();
+function rollKey(request,result){
+ return JSON.stringify([request.options?.fixedArmors,result.armors,result.owned?.armors]);
+}
+function confirmedPieces(request,result,fresh){
+ const saved=reviewed.get(result);
+ if(!saved||saved.key!==rollKey(request,fresh))return null;
+ return saved.pieces;
+}
 async function reviewResult(client,request,result,progress){
+ const key=rollKey(request,result);
  const pieces=await Promise.all(result.pieces.map(async p=>{
   if(p.reachability?.status!=='unknown'||p.reachability.reason==='table')return p;
   const existing=p.owned||p.preset;
@@ -72,9 +84,14 @@ async function reviewResult(client,request,result,progress){
   return {...p,reachability:v.reachability,compatibleModes:v.compatibleModes,...(existing?{}:{atoms:v.atoms,fallback:v.fallback})};
  }));
  if(pieces.includes(null))return null;
- return {...result,pieces,verified:!pending({pieces})};
+ const checked={...result,pieces,verified:!pending({pieces})};
+ if(checked.verified&&pending(result)){
+  const snapshot=pieces.map(p=>({id:p.id,atoms:p.atoms.map(t=>({...t}))}));
+  reviewed.set(checked,{key,pieces:snapshot});
+ }
+ return checked;
 }
-const api={create,reviewResult,pending};
+const api={create,reviewResult,pending,confirmedPieces};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 root.ForgeArmorReview=api;
 })(globalThis);

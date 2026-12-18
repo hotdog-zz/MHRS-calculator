@@ -242,6 +242,9 @@ test('页面事件：条件与Mod文件拖入、两种导入、粘贴兼容及�
  elements.get('results').onclick({target:{closest:selector=>selector==='[data-damage-compare]'?{dataset:{damageCompare:'0'}}:null}});await new Promise(resolve=>setImmediate(resolve));assert.equal(damageAdds.length,1);assert.equal(damageAdds[0].skills[228],3);assert.equal(damageImports.length,1);
  elements.get('results').onclick({target:{closest:selector=>selector==='[data-export-mod]'?{dataset:{exportMod:'0'}}:null}});
  assert.equal(downloads.length,0);assert.equal(elements.get('modExportDialog').open,true);assert.equal(elements.get('modExportName').value,'测试模板');assert.equal(elements.get('ownedExportSlotWrap').classList.contains('hidden'),false);elements.get('ownedExportSlot').value='224';
+ vm.runInContext('found=[];',ctx);
+ elements.get('confirmModExport').onclick();assert.equal(downloads.length,0);assert.match(elements.get('modExportError').textContent,/重新选择/);
+ vm.runInContext('found=[fixtureSolution];',ctx);
  elements.get('modExportName').value='   ';elements.get('confirmModExport').onclick();assert.equal(downloads.length,0);assert.equal(elements.get('modExportDialog').open,true);assert.ok(elements.get('modExportError').textContent);
  elements.get('modExportName').value='  我的寒气弓 <一号>  ';elements.get('confirmModExport').onclick();
  assert.equal(downloads.length,1);assert.match(downloads[0].filename,/^224_[0-9A-Za-z]+\.json$/);const payload=JSON.parse(await downloads[0].blob.text());assert.equal(payload.uiInfo.weaponType,'Bow');assert.equal(payload.inventoryList.length,8);assert.equal(payload.uiInfo.displayName,'我的寒气弓 <一号>');assert.equal(payload.mySetInfo.Name,payload.uiInfo.displayName);assert.equal(elements.get('modExportDialog').open,false);

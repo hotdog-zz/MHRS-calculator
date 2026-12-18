@@ -44,22 +44,31 @@ function createContext(data,armorId,mode='normal'){
  return {armor,mode,pool,rows,byId,categories,skills,native,buckets,ordinary,closing};
 }
 function levels(ctx,records){const out=new Map(ctx.native);for(const r of records)if(r.category===20)out.set(r.skillId,(out.get(r.skillId)||0)+r.value);return out;}
-function validateEffect(ctx,records,e){
+function effectFailure(ctx,records,e,third=false){
  // The limit applies to a single draw. Earlier growth never consumes this capacity.
  if(e.category===19)return e.value>12-sum(ctx.armor.slots)?'slot':null;
  if(e.category!==20)return null;
+ if(third&&records.some(a=>a.category===20&&a.value<0&&a.skillId===e.skillId))return 'sameId';
  const current=levels(ctx,records),lv=current.get(e.skillId)||0,s=ctx.skills.get(e.skillId);
- if(e.value<0&&(!ctx.native.has(e.skillId)||lv<=0))return 'skill';
- if(e.value>0){if(!s||lv>=s.max)return 'skill';const foreign=records.filter(r=>r.category===20&&r.value>0&&!ctx.native.has(r.skillId));
-  if(!ctx.native.has(e.skillId)&&!foreign.some(r=>r.skillId===e.skillId)&&ctx.native.size+foreign.length>=5)return 'skill';}
+ if(e.value<0&&(!ctx.native.has(e.skillId)||lv<=0))return 'level';
+ if(e.value>0){if(!s||lv>=s.max)return 'level';const foreign=records.filter(r=>r.category===20&&r.value>0&&!ctx.native.has(r.skillId));
+  if(!ctx.native.has(e.skillId)&&!foreign.some(r=>r.skillId===e.skillId)&&ctx.native.size+foreign.length>=5)return 'capacity';}
  return null;
+}
+function validateEffect(ctx,records,e){
+ const detail=effectFailure(ctx,records,e);
+ return detail&&e.category===20?'skill':detail;
 }
 function cancelRecords(records,e){
  let out=[...records,e];if(e.category===20){const i=records.findIndex(r=>r.category===20&&r.skillId===e.skillId&&r.value===-e.value);if(i>=0)out=out.filter((_,j)=>j!==i&&j!==out.length-1);}
  else if([13,14,15,19].includes(e.category)){const same=r=>r.category===e.category&&(e.category===13||e.category===19||r.attribute===e.attribute);if(sum(out.filter(same).map(r=>r.value))===0)out=out.filter(r=>!same(r));}
  return out;
 }
-function rollValue(row,rng){const vs=row.values.filter(v=>v.weight>0);return vs.length===1?vs[0]:weighted(vs,rng);}
+function rollValue(row,rng){
+ const vs=row.values;
+ if(vs.length===1||vs[1]?.weight===0)return vs[0]?.weight>0?vs[0]:null;
+ return weighted(vs,rng);
+}
 function draw(ctx,state,rng){
  const {mode,ordinary,byId}=ctx,{step,records}=state;let row,fixed=false,closing=false,third=false;
  if(records.length===6&&ctx.armor.budget-state.cost>0){row=ctx.closing.find(r=>r.cost<=ctx.armor.budget-state.cost);closing=true;}
@@ -92,14 +101,21 @@ function roll(ctx,rng,options={}){
  let state={records:[],cost:0,step:0,failures:0},attempts=0,restarts=0;const trace=options.trace?[]:null,maxAttempts=options.maxAttempts||100000;
  while(state.cost<ctx.armor.budget&&state.records.length<7&&state.failures<50){
   check(++attempts<=maxAttempts,'单次炼化超过保护次数，已停止本次模拟；请检查规则或种子');
-  const d=options.draw?options.draw(ctx,state,rng):draw(ctx,state,rng),e=d.effect;let reason=d.reason;
-  if(e&&!reason){if(state.cost+e.cost>ctx.armor.budget)reason='budget';else if(d.third&&state.records.some(a=>a.category===20&&a.value<0&&a.skillId===e.skillId))reason='skill';
-   else reason=validateEffect(ctx,state.records,e);}
-  // Skills+ retries step three for skill checks, but not a budget/empty failure.
-  if(!(d.third&&reason==='skill'))state.step++;
-  if(!e||reason){state.failures++;if(trace)trace.push({attempt:attempts,effect:e||null,accepted:false,reason,records:state.records.length,cost:state.cost});continue;}
+  const step=state.step,d=options.draw?options.draw(ctx,state,rng):draw(ctx,state,rng),e=d.effect;
+  // Always draw the actual skill first. Check cost before skill checks or cancellation.
+  const third=ctx.mode==='skills'&&step===2;
+  const detail=d.reason||(!e?'empty':state.cost+e.cost>ctx.armor.budget?'budget':effectFailure(ctx,state.records,e,third));
+  const reason=detail==='level'||detail==='capacity'||detail==='sameId'?'skill':detail;
+  const retry=third&&reason==='skill'&&state.failures<49;
+  if(!retry)state.step++;
+  if(reason){
+   state.failures++;
+   if(options.rejections){const totals=options.rejections;totals[detail]=(totals[detail]||0)+1;if(retry)totals.retries++;}
+   if(trace)trace.push({attempt:attempts,step:step+1,effect:e||null,accepted:false,reason,detail,retry,records:state.records.length,cost:state.cost});
+   continue;
+  }
   const before=state.records.length;state.records=cancelRecords(state.records,e);state.cost=sum(state.records.map(r=>r.cost));state.failures=0;
-  if(trace)trace.push({attempt:attempts,effect:e,accepted:true,cancelled:before+1-state.records.length,records:state.records.length,cost:state.cost});
+  if(trace)trace.push({attempt:attempts,step:step+1,effect:e,accepted:true,cancelled:before+1-state.records.length,records:state.records.length,cost:state.cost});
   if(state.cost>ctx.armor.budget){state={records:[],cost:0,step:0,failures:0};restarts++;}
  }
  return finalize(ctx,state.records,{attempts,restarts,termination:state.records.length===7?'records':state.cost>=ctx.armor.budget?'budget':'failures',...(trace?{trace}:{})});
@@ -123,8 +139,9 @@ function createBatch(data,config){
  const count=Number(config.count),limit=Number(config.limit);check(Number.isSafeInteger(count)&&count>=1&&count<=10000000,'模拟次数需为1～10000000');check(Number.isInteger(limit)&&limit>=1&&limit<=5000,'保留数量需为1～5000');check(['defense','slots','skills','skillCost','defenseAsc','slotsAsc','skillsAsc','skillCostAsc','specificSkill','specificSkillAsc'].includes(config.sort),'保留排序无效');
  const seed=Number(config.seed);check(Number.isInteger(seed)&&seed>=0&&seed<=0xffffffff,'种子需为0～4294967295的整数');
  const ctx=createContext(data,config.armorId,config.mode),rng=createRng(seed,ctx.armor.budget,config.mode),sortSkill=Number(config.sortSkill??-1),sortSkillMetric=config.sortSkillMetric||'final';check(['final','added'].includes(sortSkillMetric),'技能排序口径无效');if(config.sort.startsWith('specificSkill'))check(ctx.skills.has(sortSkill),'请选择用于排序的技能');const keep=new Retained(limit,config.sort,sortSkill,sortSkillMetric),query=compileQuery(data,config.query??'');
- const stats={completed:0,attempts:0,restarts:0,matches:0,maxDefense:-Infinity,maxSlots:0,maxSkills:0,defenseSum:0,terminations:{records:0,budget:0,failures:0}},target=Number(config.targetSkill??-1),level=Number(config.targetLevel??1);check(target===-1||ctx.skills.has(target)&&Number.isInteger(level)&&level>=1&&level<=ctx.skills.get(target).max,'目标技能等级无效');let version=0;
- return {ctx,rng,keep,stats,config:{...config,count,limit,seed,sortSkill,sortSkillMetric},step(size=250){const end=Math.min(count,stats.completed+size);while(stats.completed<end){const r=roll(ctx,rng);stats.completed++;stats.attempts+=r.attempts;stats.restarts+=r.restarts;stats.defenseSum+=r.defense;stats.maxDefense=Math.max(stats.maxDefense,r.defense);stats.maxSlots=Math.max(stats.maxSlots,r.slotPoints);stats.maxSkills=Math.max(stats.maxSkills,r.skillAdds);stats.terminations[r.termination]++;if((target<0||r.skills.some(s=>s.skill_id===target&&s.level>=level))&&query(r))stats.matches++;keep.add(r,stats.completed);}version++;return stats.completed===count;},snapshot(){return {version,stats:{...stats,terminations:{...stats.terminations}},rows:keep.rows(),config:this.config,stream:rng.stream};}};
+ const rejections={budget:0,slot:0,level:0,capacity:0,sameId:0,empty:0,retries:0},rollOptions={rejections};
+ const stats={rejections,completed:0,attempts:0,restarts:0,matches:0,maxDefense:-Infinity,maxSlots:0,maxSkills:0,defenseSum:0,terminations:{records:0,budget:0,failures:0}},target=Number(config.targetSkill??-1),level=Number(config.targetLevel??1);check(target===-1||ctx.skills.has(target)&&Number.isInteger(level)&&level>=1&&level<=ctx.skills.get(target).max,'目标技能等级无效');let version=0;
+ return {ctx,rng,keep,stats,config:{...config,count,limit,seed,sortSkill,sortSkillMetric},step(size=250){const end=Math.min(count,stats.completed+size);while(stats.completed<end){const r=roll(ctx,rng,rollOptions);stats.completed++;stats.attempts+=r.attempts;stats.restarts+=r.restarts;stats.defenseSum+=r.defense;stats.maxDefense=Math.max(stats.maxDefense,r.defense);stats.maxSlots=Math.max(stats.maxSlots,r.slotPoints);stats.maxSkills=Math.max(stats.maxSkills,r.skillAdds);stats.terminations[r.termination]++;if((target<0||r.skills.some(s=>s.skill_id===target&&s.level>=level))&&query(r))stats.matches++;keep.add(r,stats.completed);}version++;return stats.completed===count;},snapshot(){return {version,stats:{...stats,rejections:{...rejections},terminations:{...stats.terminations}},rows:keep.rows(),config:this.config,stream:rng.stream};}};
 }
 const api={MODES,ELEMENTS,GRADES,skillLevel,compileQuery,createRng,createContext,weighted,draw,validateEffect,cancelRecords,finalize,roll,identity,compare,Retained,createBatch};if(typeof module!=='undefined'&&module.exports)module.exports=api;root.ForgeAugmentSim=api;
 })(globalThis);

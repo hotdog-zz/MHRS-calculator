@@ -1,6 +1,6 @@
 {
   "name": "sunbreak-armor-forge",
-  "version": "0.9.16",
+  "version": "0.9.19",
   "private": true,
   "scripts": {
     "test": "node --test tests/*.test.cjs"
