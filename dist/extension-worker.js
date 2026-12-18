@@ -9,7 +9,7 @@ self.onmessage=async event=>{
    if(!pageContext)throw Error('候选验证上下文已失效');const ctx=pageContext;let state=pages.get(message.groupId);
    if(!state){state={iterator:ForgeExtensions.substitutions(ctx.data,ctx.request,message.group,ctx.skills,ctx.verify,{filterSkills:ctx.filterSkills,decorationCounts:ctx.decorationCounts}),checked:0,skip:message.skip||0};pages.set(message.groupId,state);}
    const items=[],until=Date.now()+2000;let finished=false;
-   while(items.length<100&&Date.now()<until){const next=state.iterator.next();if(next.done){finished=true;break;}if(next.value.checkpoint){await new Promise(r=>setTimeout(r,0));continue;}if(state.skip){state.skip--;state.checked++;continue;}const {template,choices,vector}=next.value;items.push({template,choices,vector});state.checked++;if(items.length%8===0)await new Promise(r=>setTimeout(r,0));}
+   while(items.length<100&&Date.now()<until){const next=state.iterator.next();if(next.done){finished=true;break;}if(next.value.checkpoint){await new Promise(r=>setTimeout(r,0));continue;}if(state.skip){state.skip--;state.checked++;continue;}const {template,choices,vector,result}=next.value;items.push({template,choices,vector,pending:result?.verified===false});state.checked++;if(items.length%8===0)await new Promise(r=>setTimeout(r,0));}
    postMessage({phase:'page',id:message.id,items,finished,checked:state.checked});
   }catch(error){postMessage({phase:'pageError',id:message.id,message:error.message||String(error)});}return;
  }

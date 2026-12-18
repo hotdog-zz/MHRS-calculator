@@ -1,0 +1,472 @@
+{
+  "application": "Sunbreak Forge",
+  "version": "0.7.3-experimental",
+  "request": {
+    "weaponId": "Bow:312",
+    "skills": [
+      {
+        "id": 0,
+        "level": 7
+      },
+      {
+        "id": 13,
+        "level": 5
+      },
+      {
+        "id": 6,
+        "level": 3
+      },
+      {
+        "id": 7,
+        "level": 3
+      },
+      {
+        "id": 10,
+        "level": 3
+      },
+      {
+        "id": 26,
+        "level": 3
+      },
+      {
+        "id": 47,
+        "level": 3
+      },
+      {
+        "id": 100,
+        "level": 3
+      },
+      {
+        "id": 203,
+        "level": 3
+      },
+      {
+        "id": 208,
+        "level": 3
+      },
+      {
+        "id": 212,
+        "level": 3
+      },
+      {
+        "id": 218,
+        "level": 3
+      },
+      {
+        "id": 219,
+        "level": 3
+      },
+      {
+        "id": 233,
+        "level": 3
+      },
+      {
+        "id": 51,
+        "level": 2
+      },
+      {
+        "id": 225,
+        "level": 2
+      },
+      {
+        "id": 28,
+        "level": 1
+      },
+      {
+        "id": 61,
+        "level": 1
+      },
+      {
+        "id": 65,
+        "level": 1
+      },
+      {
+        "id": 204,
+        "level": 1
+      },
+      {
+        "id": 205,
+        "level": 1
+      },
+      {
+        "id": 216,
+        "level": 1
+      },
+      {
+        "id": 223,
+        "level": 1
+      },
+      {
+        "id": 227,
+        "level": 1
+      }
+    ],
+    "options": {
+      "sex": "FemaleOnly",
+      "rank": "all",
+      "augment": true,
+      "deleteSkills": true,
+      "defenseFallback": true,
+      "ownedOnly": false,
+      "seconds": 180,
+      "limit": 3,
+      "fixedCharms": true,
+      "noCharm": false,
+      "searchMode": "count",
+      "resultSort": "defense",
+      "fixedArmors": {},
+      "augmentLimits": {}
+    },
+    "rampageDecorationId": 1048587
+  },
+  "result": {
+    "weaponId": "Bow:312",
+    "armors": [
+      {
+        "id": "Head:428",
+        "atoms": [
+          {
+            "atomId": 60,
+            "value": -12,
+            "count": 1,
+            "valueIndex": 0,
+            "attribute": "defense",
+            "fallback": false
+          },
+          {
+            "atomId": 70,
+            "value": 1,
+            "valueIndex": 0,
+            "attribute": "defense",
+            "count": 1,
+            "fallback": true
+          },
+          {
+            "atomId": 149,
+            "value": -1,
+            "count": 1,
+            "skillId": 61,
+            "fallback": false
+          },
+          {
+            "atomId": 149,
+            "value": -1,
+            "count": 1,
+            "skillId": 61,
+            "fallback": false
+          },
+          {
+            "atomId": 146,
+            "value": 1,
+            "count": 1,
+            "skillId": 26,
+            "fallback": false
+          },
+          {
+            "atomId": 146,
+            "value": 1,
+            "count": 1,
+            "skillId": 26,
+            "fallback": false
+          },
+          {
+            "atomId": 148,
+            "value": 1,
+            "count": 1,
+            "skillId": 47,
+            "fallback": false
+          }
+        ]
+      },
+      {
+        "id": "Chest:492",
+        "atoms": [
+          {
+            "atomId": 73,
+            "value": 4,
+            "count": 1,
+            "valueIndex": 2,
+            "attribute": "defense"
+          },
+          {
+            "atomId": 149,
+            "value": -1,
+            "count": 1,
+            "skillId": 23
+          },
+          {
+            "atomId": 149,
+            "value": -1,
+            "count": 1,
+            "skillId": 23
+          },
+          {
+            "atomId": 146,
+            "value": 1,
+            "count": 1,
+            "skillId": 203
+          },
+          {
+            "atomId": 146,
+            "value": 1,
+            "count": 1,
+            "skillId": 203
+          },
+          {
+            "atomId": 146,
+            "value": 1,
+            "count": 1,
+            "skillId": 203
+          }
+        ]
+      },
+      {
+        "id": "Arm:506",
+        "atoms": [
+          {
+            "atomId": 60,
+            "value": -12,
+            "count": 1,
+            "valueIndex": 0,
+            "attribute": "defense"
+          },
+          {
+            "atomId": 60,
+            "value": -12,
+            "count": 1,
+            "valueIndex": 0,
+            "attribute": "defense"
+          },
+          {
+            "atomId": 141,
+            "value": 3,
+            "count": 1,
+            "valueIndex": 0
+          },
+          {
+            "atomId": 149,
+            "value": -1,
+            "count": 1,
+            "skillId": 231
+          },
+          {
+            "atomId": 144,
+            "value": 1,
+            "count": 1,
+            "skillId": 12
+          },
+          {
+            "atomId": 146,
+            "value": 1,
+            "count": 1,
+            "skillId": 227
+          }
+        ]
+      },
+      {
+        "id": "Waist:502",
+        "atoms": [
+          {
+            "atomId": 60,
+            "value": -12,
+            "count": 1,
+            "valueIndex": 0,
+            "attribute": "defense",
+            "fallback": false
+          },
+          {
+            "atomId": 60,
+            "value": -12,
+            "count": 1,
+            "valueIndex": 0,
+            "attribute": "defense",
+            "fallback": false
+          },
+          {
+            "atomId": 60,
+            "value": -12,
+            "count": 1,
+            "valueIndex": 0,
+            "attribute": "defense",
+            "fallback": false
+          },
+          {
+            "atomId": 69,
+            "value": 1,
+            "valueIndex": 0,
+            "attribute": "defense",
+            "count": 1,
+            "fallback": true
+          },
+          {
+            "atomId": 145,
+            "value": 1,
+            "count": 1,
+            "skillId": 65,
+            "fallback": false
+          },
+          {
+            "atomId": 146,
+            "value": 1,
+            "count": 1,
+            "skillId": 218,
+            "fallback": false
+          },
+          {
+            "atomId": 146,
+            "value": 1,
+            "count": 1,
+            "skillId": 233,
+            "fallback": false
+          }
+        ]
+      },
+      {
+        "id": "Leg:493",
+        "atoms": [
+          {
+            "atomId": 72,
+            "value": 2,
+            "valueIndex": 0,
+            "attribute": "defense",
+            "count": 1,
+            "fallback": true
+          },
+          {
+            "atomId": 141,
+            "value": 3,
+            "count": 1,
+            "valueIndex": 0,
+            "fallback": false
+          },
+          {
+            "atomId": 149,
+            "value": -1,
+            "count": 1,
+            "skillId": 101,
+            "fallback": false
+          },
+          {
+            "atomId": 149,
+            "value": -1,
+            "count": 1,
+            "skillId": 12,
+            "fallback": false
+          },
+          {
+            "atomId": 149,
+            "value": -1,
+            "count": 1,
+            "skillId": 12,
+            "fallback": false
+          },
+          {
+            "atomId": 146,
+            "value": 1,
+            "count": 1,
+            "skillId": 233,
+            "fallback": false
+          },
+          {
+            "atomId": 146,
+            "value": 1,
+            "count": 1,
+            "skillId": 233,
+            "fallback": false
+          }
+        ]
+      }
+    ],
+    "charm": {
+      "id": "vigor:10025:7:2.2.2",
+      "name": "霸气护石",
+      "method": "vigor",
+      "pattern": "AlchemyHaki",
+      "skills": [
+        {
+          "skill_id": 225,
+          "level": 2
+        },
+        {
+          "skill_id": 7,
+          "level": 2
+        }
+      ],
+      "slots": [
+        2,
+        2,
+        2
+      ]
+    },
+    "decorations": [
+      {
+        "id": "Deco:26",
+        "count": 1
+      },
+      {
+        "id": "Deco:51",
+        "count": 2
+      },
+      {
+        "id": "Deco:13",
+        "count": 2
+      },
+      {
+        "id": "MrDeco:20",
+        "count": 1
+      },
+      {
+        "id": "MrDeco:106",
+        "count": 1
+      },
+      {
+        "id": "MrDeco:114",
+        "count": 1
+      },
+      {
+        "id": "MrDeco:104",
+        "count": 1
+      },
+      {
+        "id": "MrDeco:105",
+        "count": 1
+      },
+      {
+        "id": "MrDeco:108",
+        "count": 1
+      },
+      {
+        "id": "MrDeco:93",
+        "count": 1
+      },
+      {
+        "id": "MrDeco:135",
+        "count": 1
+      },
+      {
+        "id": "MrDeco:131",
+        "count": 1
+      },
+      {
+        "id": "MrDeco:118",
+        "count": 1
+      },
+      {
+        "id": "MrDeco:139",
+        "count": 1
+      },
+      {
+        "id": "MrDeco:123",
+        "count": 1
+      },
+      {
+        "id": "MrDeco:141",
+        "count": 1
+      },
+      {
+        "id": "MrDeco:58",
+        "count": 1
+      }
+    ]
+  }
+}

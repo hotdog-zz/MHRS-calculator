@@ -116,7 +116,7 @@ function create({data,catalog,element,bridge={}}){
   if(c.dangoBombardier!==1&&!F.dangoLevel(c,'bombardier'))advanced+=input('dangoBombardier','旧版自定义炮击倍率（选择团子等级后停用）',c.dangoBombardier,1,1.4,0.01);
   if(c.dangoAttack&&!F.dangoLevel(c,'booster'))advanced+=input('dangoAttack','旧版团子攻击增加（选择短催后停用）',c.dangoAttack,0,100);
   advanced+=check('powercharm','携带力量护符 +6')+check('powertalon','携带力量之爪 +9')+select('drug','鬼人药',[[0,'无'],[5,'鬼人药 +5'],[7,'鬼人药G +7']])+check('seed','怪力种子 +10')+check('powder','鬼人粉尘 +10')+input('spiritbird','攻击鬼火鸟增加值',c.spiritbird,0,100)+select('attackSong','攻击旋律',[[1,'无'],[1.1,'攻击力提升 ×1.1']])+select('elementSong','属性旋律',[[1,'无'],[1.1,'属性攻击力提升 ×1.1']])+check('infernalMelody','气炎旋律 ×1.2');
-  advanced+='<div class="damage-pair">'+input('extraRaw','其他固定攻击增加',c.extraRaw,-1000,10000)+input('extraElement','其他固定属性增加',c.extraElement,-1000,10000)+input('extraAffinity','其他会心增加（%）',c.extraAffinity,-200,200)+input('rampageSpeciesMultiplier','种族特效倍率（1自动，其余覆盖）',c.rampageSpeciesMultiplier||1,1,1.5,0.01)+'</div>';
+  advanced+='<div class="damage-pair">'+input('extraRaw','其他固定攻击增加',c.extraRaw,-1000,10000)+input('extraElement','其他固定属性增加',c.extraElement,-1000,10000)+input('extraAffinity','其他会心增加（%）',c.extraAffinity,-200,200)+input('rampageSpeciesMultiplier','<span class="damage-species-label" title="种族特效倍率设为 1 时自动计算，其他值覆盖自动倍率">种族倍率（1自动）</span>',c.rampageSpeciesMultiplier||1,1,1.5,0.01)+'</div>';
   advanced+=details('damageOverrides','用游戏面板值校准',input('rawOverride','覆盖面板攻击（含技能）',c.rawOverride??'',0,100000)+input('elementOverride',gun?'覆盖弹药属性系数（%）':'覆盖面板属性（含技能）',c.elementOverride??'',0,100000)+'<p class="damage-note">仅在排查差异时填写，留空恢复自动计算。</p>');
   advanced+=check('customTarget','手动输入肉质／吸收');if(c.customTarget)advanced+='<div class="damage-hz-inputs">'+Object.entries(LABELS).map(([key,label])=>input('hz_'+key,label,c.customHitzones?.[key]??phase.hitzones[key],0,1000)).join('')+'</div>';
   html+='<section class="damage-card" data-damage-fragment="advanced">'+details('damageAdvanced','共用道具、旋律与独立高级修正',advanced)+'</section>';
@@ -199,10 +199,10 @@ function create({data,catalog,element,bridge={}}){
   }catch{if(!storageWarning){storageWarning=true;bridge.toast?.('浏览器未能保存伤害页设置，本次仍可计算');}}
  }
  function editWeapon(edit){
-  const config=clone(loadout.weaponConfig);edit(config);const next=F.normalizeLoadout(data,{...loadout,weaponConfig:W.normalize(data,loadout.weaponId,config),trial:true});
+  const config=clone(loadout.weaponConfig);edit(config);const next={...loadout,weaponConfig:W.normalize(data,loadout.weaponId,config),trial:true};
   const w=W.effective(data,{weaponId:next.weaponId,weaponConfig:next.weaponConfig}),pearl=data.rampageDecorations.find(d=>d.gameId===next.rampageDecorationId);
   if(pearl&&pearl.slot>w.rampageSlot){next.rampageDecorationId=0;bridge.toast?.('百龙孔缩小，原百龙珠已改为空置');}
-  loadout=next;render(true);
+  loadout=F.normalizeLoadout(data,next);render(true);
  }
  function dangoHTML(w){
   const rules=catalog.rules.dango;let html='<p class="damage-note">所有方案共用猫饭。最多选择三种，Lv1～Lv4按游戏内实际等级填写；所选团子视为进食后已发动。射击／炮击的攻击时随机强化另算。</p>';

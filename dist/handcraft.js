@@ -31,7 +31,7 @@ function optimizeModes(pieces){
  }
  visit(0,0,0);return best?{...best,valid:true,stats}:{valid:false,stargazingRolls:null,expectedRolls:sum(pending.map(p=>1/p.choices[0].p)),choices:pieces.map((p,i)=>pending.find(x=>x.index===i)?.choices[0]||null),groups:[],stats};
 }
-function compare(a,b){if(a.searchObjective==='equivalent-stargazing'||b.searchObjective==='equivalent-stargazing'){const x=equivalentScore(a),y=equivalentScore(b);if(Number.isFinite(x)&&Number.isFinite(y)){const d=x-y;if(Math.abs(d)>1e-9*Math.max(1,Math.min(x,y)))return d;}else if(x!==y)return x-y;return a.expectedRolls-b.expectedRolls||a.id.localeCompare(b.id);}return equivalentScore(a)-equivalentScore(b)||stargazingScore(a)-stargazingScore(b)||a.expectedRolls-b.expectedRolls||a.needsRolling-b.needsRolling||a.needsCrafting-b.needsCrafting||a.id.localeCompare(b.id);}
+function compare(a,b){if((a.verified===false)!==(b.verified===false))return a.verified===false?1:-1;if(a.searchObjective==='equivalent-stargazing'||b.searchObjective==='equivalent-stargazing'){const x=equivalentScore(a),y=equivalentScore(b);if(Number.isFinite(x)&&Number.isFinite(y)){const d=x-y;if(Math.abs(d)>1e-9*Math.max(1,Math.min(x,y)))return d;}else if(x!==y)return x-y;return a.expectedRolls-b.expectedRolls||a.id.localeCompare(b.id);}return equivalentScore(a)-equivalentScore(b)||stargazingScore(a)-stargazingScore(b)||a.expectedRolls-b.expectedRolls||a.needsRolling-b.needsRolling||a.needsCrafting-b.needsCrafting||a.id.localeCompare(b.id);}
 // Equivalence is for completed, verified routes only. Search columns and their
 // concrete skill IDs remain untouched: a label swap is not a search shortcut.
 function routeEquivalenceKey(data,r){
@@ -70,7 +70,7 @@ function prepare(data,request,raw,cfg){
  for(const part of E.PARTS){const f=o.fixedArmors?.[part];if(Array.isArray(f?.atoms))check(entries.some(e=>e.base.part===part),'固定的'+E.PART_NAMES[part]+'炼化不在当前库存；请解除炼化固定，保留防具固定后重试');}
  let charms=stock.entries.filter(e=>e.kind==='charm'&&e.usable).map(e=>({...copy(e.charm),guideRef:I.reference(e),guideSource:'inventory',guideOwned:true}));
  if(o.fixedCharm){
-  const fixed=o.fixedCharm,stats=c=>JSON.stringify([c.skills.map(s=>[s.skill_id,s.level]).sort((a,b)=>a[0]-b[0]),c.slots.slice().sort((a,b)=>b-a)]);
+  const fixed=o.fixedCharm,stats=c=>JSON.stringify([c.skills.map(s=>[s.skill_id,s.level]).sort((a,b)=>a[0]-b[0]),E.charmSlots(c.slots).slice().sort((a,b)=>b-a)]);
   charms=charms.filter(c=>stats(c)===stats(fixed));const preferred=o.ownedOnly&&q.ownedCharmKey?charms.find(c=>c.ownedKey===q.ownedCharmKey):null;if(preferred)charms=[preferred];
   // A specified charm is an explicit planning assumption, not an inventory
   // reference and not a zero-cost estimate of acquiring that charm.
@@ -78,7 +78,14 @@ function prepare(data,request,raw,cfg){
  }else if(o.ownedOnly&&q.ownedCharmKey)charms=charms.filter(c=>c.ownedKey===q.ownedCharmKey);
  if(o.noCharm)charms=[{id:'none',name:'不使用护石',empty:true,skills:[],slots:[]}];else check(charms.length,'库存中没有可用护石；请在03指定一颗合法护石，或选择不使用护石');
  const keys=new Set();charms=charms.filter(c=>{const k=JSON.stringify([c.skills,c.slots]);if(keys.has(k))return false;keys.add(k);return true;});
- const kept=[],seen=new Set();for(const e of entries){const k=e.base.part+'|'+q.skills.map(s=>Math.min(s.level,e.armor.levels[s.id]||0)).join(',')+'|'+e.armor.slots.join(',');if(seen.has(k))continue;seen.add(k);kept.push({...copy(e.base),id:'keep:'+e.key,skills:copy(e.skills),slots:[...e.armor.slots],defense:0,pool:0,budget:0,guide:{kind:'keep',baseId:e.base.id,entryKey:e.key,ref:I.reference(e),expectedRolls:0,atoms:copy(e.armor.atoms)}});}
+ // The projection has no roll rows of its own. Preserve the source's status,
+ // including the case where only the requested fixed mode is unresolved.
+ function pending(e){
+  const mode=o.fixedArmors?.[e.base.part]?.augmentMode,proof=e.armor.reachability;
+  return proof?.status==='unknown'||!!(mode&&proof?.pending?.includes(mode));
+ }
+ entries.sort((a,b)=>Number(pending(a))-Number(pending(b)));
+ const kept=[],seen=new Set();for(const e of entries){const k=e.base.part+'|'+q.skills.map(s=>Math.min(s.level,e.armor.levels[s.id]||0)).join(',')+'|'+e.armor.slots.join(',');if(seen.has(k))continue;seen.add(k);kept.push({...copy(e.base),id:'keep:'+e.key,skills:copy(e.skills),slots:[...e.armor.slots],defense:0,pool:0,budget:0,guide:{kind:'keep',pending:pending(e),augmentMode:o.fixedArmors?.[e.base.part]?.augmentMode,baseId:e.base.id,entryKey:e.key,ref:I.reference(e),expectedRolls:0,atoms:copy(e.armor.atoms)}});}
  const bases=data.armors.filter(a=>allowed(a)&&(!o.fixedArmors?.[a.part]||o.fixedArmors[a.part].id===a.id)&&!Array.isArray(o.fixedArmors?.[a.part]?.atoms)&&!(o.ownedOnly&&q.ownedArmorKeys?.[a.part])&&(cfg.source==='all'||entries.some(e=>e.base.id===a.id)));
  const fresh=bases.map(a=>({...a,id:'fresh:'+a.id,guide:{kind:cfg.source==='all'?'craft':'reroll',baseId:a.id,pool:a.pool,budget:a.budget,ref:cfg.source==='inventory'?I.reference(entries.find(e=>e.base.id===a.id)):undefined}}));
  const decorations=data.decorations.map(d=>({...d,ownedCount:cfg.decos==='owned'?(stock.counts.get(M.decoToGame(d.id))||0):undefined}));
@@ -101,11 +108,11 @@ function capabilitySession(data,ctx,patterns,highs,excluded=[],seed=null){
 function solvePatterns(data,ctx,patterns,highs,seconds,excluded=[]){
  if(E.PARTS.some(part=>!patterns.some(p=>p.part===part)))return null;const session=capabilitySession(data,ctx,patterns,highs,excluded);try{return session.solve(seconds);}finally{session.dispose();}
 }
-function route(solved,ctx){const r=solved.result,byId=new Map(solved.data.armors.map(a=>[a.id,a])),pieces=r.pieces.map(p=>{const a=byId.get(p.id),g=a.guide,base=ctx.stock.entries.find(e=>e.base?.id===g.baseId)?.base;return {id:p.id,part:p.part,name:p.name,baseId:g.baseId,source:g.kind,ref:g.ref,goal:g.goal,pool:g.pool??base?.pool??a.pool,budget:g.budget??base?.budget??a.budget,mode:g.mode,probability:g.probability,probabilities:g.probabilities,expectedRolls:g.expectedRolls||0,exampleAtoms:g.exampleAtoms,atoms:g.atoms,skills:Object.entries(p.levels).filter(([,n])=>n>0).map(([id,level])=>({skill_id:+id,level})),slots:p.slots,rarity:a.rarity??base?.rarity};});
+function route(solved,ctx){const r=solved.result,byId=new Map(solved.data.armors.map(a=>[a.id,a])),pieces=r.pieces.map(p=>{const a=byId.get(p.id),g=a.guide,base=ctx.stock.entries.find(e=>e.base?.id===g.baseId)?.base;return {id:p.id,part:p.part,name:p.name,baseId:g.baseId,source:g.kind,ref:g.ref,goal:g.goal,...(g.pending?{pending:true,augmentMode:g.augmentMode}:{}),pool:g.pool??base?.pool??a.pool,budget:g.budget??base?.budget??a.budget,mode:g.mode,probability:g.probability,probabilities:g.probabilities,expectedRolls:g.expectedRolls||0,exampleAtoms:g.exampleAtoms,atoms:g.atoms,skills:Object.entries(p.levels).filter(([,n])=>n>0).map(([id,level])=>({skill_id:+id,level})),slots:p.slots,rarity:a.rarity??base?.rarity};});
  pieces.sort((a,b)=>E.PARTS.indexOf(a.part)-E.PARTS.indexOf(b.part));
  for(const p of pieces)if(p.expectedRolls>0){const best=(p.probabilities||[]).filter(c=>Number.isFinite(c.p)&&c.p>0&&c.p<=1).sort((a,b)=>b.p-a.p||a.mode.localeCompare(b.mode))[0]||{mode:p.mode||'normal',p:1/p.expectedRolls};p.individualBestMode=best.mode;p.individualProbability=best;p.expectedRolls=1/best.p;}
  const plan=optimizeModes(pieces);for(const [i,c]of plan.choices.entries())if(c){const p=pieces[i];p.mode=p.stargazingMode=c.mode;p.probability=p.stargazingProbability=c;}
- const expectedRolls=sum(pieces.map(p=>p.expectedRolls)),id=pieces.map(p=>p.id).join('|')+'|'+E.charmSignature(r.charm);return {id,weaponId:r.weaponId,inventoryId:ctx.stock.id,stargazingModel:'pool6-exclusive-shared-stream',stargazingRolls:plan.stargazingRolls,stargazingGroups:plan.groups,stargazingIndividualRolls:plan.expectedRolls,modeOptimization:plan.stats,stargazingValid:plan.valid,pieces,charm:r.charm,decorations:r.decorations,placement:r.placement,totals:r.totals,expectedRolls,needsRolling:pieces.filter(p=>p.expectedRolls>0).length,needsCrafting:pieces.filter(p=>p.source==='craft').length,verified:true,scope:'sufficient-skill-slot-goals',solverStatus:solved.status};
+ const expectedRolls=sum(pieces.map(p=>p.expectedRolls)),id=pieces.map(p=>p.id).join('|')+'|'+E.charmSignature(r.charm);return {id,weaponId:r.weaponId,inventoryId:ctx.stock.id,stargazingModel:'pool6-exclusive-shared-stream',stargazingRolls:plan.stargazingRolls,stargazingGroups:plan.groups,stargazingIndividualRolls:plan.expectedRolls,modeOptimization:plan.stats,stargazingValid:plan.valid,pieces,charm:r.charm,decorations:r.decorations,placement:r.placement,totals:r.totals,expectedRolls,needsRolling:pieces.filter(p=>p.expectedRolls>0).length,needsCrafting:pieces.filter(p=>p.source==='craft').length,verified:!pieces.some(p=>p.pending),scope:'sufficient-skill-slot-goals',solverStatus:solved.status};
 }
 function optionsFor(base,minLevels,slots,request){return {minimumChanges:request.skills.flatMap(s=>{const original=base.skills.find(x=>x.skill_id===s.id)?.level||0,min=(minLevels[s.id]||0)-original;return original||min>0?[{id:s.id,min}]:[];}),minSlots:[...slots].sort((a,b)=>b-a),maxPositiveRecords:request.options?.augmentLimits?.[base.part]??7,...(request.options?.deleteSkills===false?{maxRemoved:0}:{})};}
 function goalIdentity(base,kind,minLevels,slots,options){return JSON.stringify([base.id,kind,minLevels,slots,options.maxPositiveRecords,options.maxRemoved??null]);}
@@ -156,7 +163,7 @@ async function skeletonRoute(data,ctx,cfg,result,bank,prefix='stream'){
 async function analyze(data,request,rawInventory,highs,bank,rawConfig={},progress=()=>{},execution={}){
  const cfg=config(rawConfig),ctx=prepare(data,request,rawInventory,cfg),started=Date.now(),deadline=started+cfg.seconds*1000,results=new Map(),patterns=[...ctx.kept],known=new Set(),errors=[];
  const left=()=>Math.max(0,(deadline-Date.now())/1000),publish=r=>{const key=r.equivalenceKey=routeEquivalenceKey(data,r),old=results.get(key);if(!old||preferRepresentative(r,old)<0){results.set(key,r);progress({phase:'guide-route',route:r});}},partComplete=ps=>E.PARTS.every(part=>ps.some(p=>p.part===part));
- const owned=solvePatterns(data,ctx,patterns,highs,Math.min(8,cfg.seconds*.12));if(owned){publish(route(owned,ctx));return {results:[...results.values()].sort(compare),elapsedMs:Date.now()-started,directOwned:owned.result.charm.guideOwned!==false,patterns:patterns.length,inventoryId:ctx.stock.id,errors};}
+ const owned=solvePatterns(data,ctx,patterns,highs,Math.min(8,cfg.seconds*.12));if(owned){const plan=route(owned,ctx);publish(plan);return {results:[...results.values()].sort(compare),elapsedMs:Date.now()-started,directOwned:plan.verified&&owned.result.charm.guideOwned!==false,patterns:patterns.length,inventoryId:ctx.stock.id,errors};}
  progress({phase:'guide-status',message:'继续组合待炼化部件…'});
  // Newly crafted native armor requires zero rolls. A reroll of an existing
  // negatively augmented armor is not silently treated as a free reset.

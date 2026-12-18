@@ -1212,8 +1212,43 @@ local function cleanupCurrentEquipment(dm, manager, entries, protected, diagnost
     end
     visit(dm, "DataManager", 0)
     visit(manager, "EquipDataManager", 0)
-    if #paths == 0 then error("无法确认完整的当前穿戴列表。已导出只读诊断，删除保持禁用") end
+    if #paths == 0 then error("无法确认完整的当前穿戴列表，禁止清除原装备", 0) end
     return paths
+end
+
+-- Read all live MySet references. Only ordinary replacement excludes its own slot.
+local function scanSetReferences(manager, entries, protected, diagnostics, targetSlot)
+    local setSignature = {}
+    local sets = manager:get_field("_PlEquipMySetList")
+    if not sets then error("无法完整读取游戏装备组合") end
+    local count = requireInteger(sets:call("get_Length"), "装备组合数量", 1, 1000)
+    diagnostics.mySetCount = count
+    for i = 0, count-1 do
+        local set = sets:call("Get", i)
+        if not set then diagnostics.incompleteSet = i+1;error("装备组合 " .. (i+1) .. " 结构不完整") end
+        local list = set:get_field("<InventoryDataList>k__BackingField")
+        if not list or list:call("get_Length") ~= 8 then diagnostics.incompleteSet = i+1;error("装备组合 " .. (i+1) .. " 引用结构不完整") end
+        local parts = {tostring(i), tostring(set:get_field("_IsUsing"))}
+        for j = 0, 7 do
+            local obj = list:call("Get", j)
+            local id = obj and requireInteger(obj:get_field("_IdVal"), "组合装备编号", 0) or 0
+            parts[#parts+1] = tostring(id)
+            if id > 0 and j ~= 6 then
+                local index = obj:get_field("<InventoryIndex>k__BackingField")
+                local key = tostring(index)
+                local entry = entries[key]
+                if not entry or entry.item.IdVal ~= id or entry.item.IdType ~= obj:get_field("_IdType") then error("组合 " .. (i+1) .. " 存在失效引用") end
+                if not targetSlot then
+                    protected[key] = "被游戏组合引用"
+                elseif i+1 ~= targetSlot and not protected[key] then
+                    protected[key] = "被个人组合 " .. (i+1) .. " 引用"
+                end
+                parts[#parts+1] = key
+            end
+        end
+        setSignature[#setSignature+1] = table.concat(parts, ":")
+    end
+    return table.concat(setSignature, "|")
 end
 
 local function inspectCleanup(level)
@@ -1234,37 +1269,12 @@ local function inspectCleanup(level)
                 scan.entries[tostring(i)] = {index = i, item = item, fingerprint = inventoryFingerprint(item), object = obj}
             end
         end
-        local protected, setSignature = {}, {}
+        local protected = {}
         local saleOK, method = pcall(cleanupSaleMethod, box, diagnostics)
         local currentOK, currentError = pcall(cleanupCurrentEquipment, dm, manager, scan.entries, protected, diagnostics)
         if not saleOK then diagnostics.saleError = tostring(method) end
         if not currentOK then diagnostics.currentError = tostring(currentError) end
-        local sets = manager:get_field("_PlEquipMySetList")
-        if not sets then error("无法完整读取游戏装备组合") end
-        local count = requireInteger(sets:call("get_Length"), "装备组合数量", 1, 1000)
-        diagnostics.mySetCount = count
-        for i = 0, count-1 do
-            local set = sets:call("Get", i)
-            if not set then diagnostics.incompleteSet = i+1;error("装备组合 " .. (i+1) .. " 结构不完整") end
-            local list = set:get_field("<InventoryDataList>k__BackingField")
-            if not list or list:call("get_Length") ~= 8 then diagnostics.incompleteSet = i+1;error("装备组合 " .. (i+1) .. " 引用结构不完整") end
-            local parts = {tostring(i), tostring(set:get_field("_IsUsing"))}
-            for j = 0, 7 do
-                local obj = list:call("Get", j)
-                local id = obj and obj:get_field("_IdVal") or 0
-                parts[#parts+1] = tostring(id)
-                if id > 0 and j ~= 6 then
-                    local index = obj:get_field("<InventoryIndex>k__BackingField")
-                    local key = tostring(index)
-                    local entry = scan.entries[key]
-                    if not entry or entry.item.IdVal ~= id or entry.item.IdType ~= obj:get_field("_IdType") then error("组合 " .. (i+1) .. " 存在失效引用，停止清理") end
-                    protected[key] = "被游戏组合引用"
-                    parts[#parts+1] = key
-                end
-            end
-            setSignature[#setSignature+1] = table.concat(parts, ":")
-        end
-        scan.setSignature = table.concat(setSignature, "|")
+        scan.setSignature = scanSetReferences(manager, scan.entries, protected, diagnostics)
         if not currentOK then error(currentError) end
         if not saleOK then error(method) end
         local currentParts = {}
@@ -1505,8 +1515,71 @@ end
 function ELM_InventoryFingerprint(item) return inventoryFingerprint(item) end
 function ELM_GetInventoryStatus() return notice end
 
+-- Run after the user confirms, before the first write. Do not rely on a previous
+-- cleanup scan or on the availability of the game's sellEquipment method.
+local function planOrdinaryImport(dm, manager, box, slot, target, refs, data, chosenInsect)
+    if pendingInventoryAction then error("请等待当前库存操作完成", 0) end
+    if not box or refs:call("get_Length") ~= 8 then error("无法读取装备箱或目标组合", 0) end
+    local backups = target:get_field("_BackupDataList")
+    if not backups or backups:call("get_Length") ~= 8 then error("目标组合备份不完整", 0) end
+    local old, seen, needed = {}, {}, 0
+    for i = 0, 7 do
+        local item = data.inventoryList[i+1]
+        if type(item) ~= "table" or type(data.backupList[i+1]) ~= "table" or not backups:call("Get", i) then
+            error("组合数据不完整", 0)
+        end
+        local id = requireInteger(item.IdVal, "导入装备编号", 0)
+        if i ~= 6 then
+            if id > 0 then needed = needed+1 end
+            local obj = refs:call("Get", i)
+            if not keepEquipment and obj and requireInteger(obj:get_field("_IdVal"), "原装备编号", 0) > 0 then
+                local index = requireInteger(obj:get_field("<InventoryIndex>k__BackingField"), "原装备箱位", 0)
+                if seen[index] then error("目标组合引用重复", 0) end
+                seen[index] = true
+                old[#old+1] = {index=index, object=obj}
+            end
+        end
+    end
+    local array, capacity = inventoryArray(box, "equipment")
+    local entries, free = {}, 0
+    local insectId = chosenInsect and data.inventoryList[1].PairedInsectData.IdVal
+    for i = 0, capacity-1 do
+        local obj = array:call("Get", i)
+        local id = obj and requireInteger(obj:get_field("_IdVal"), "装备箱物品编号", 0) or 0
+        if id == 0 then
+            free = free+1
+        else
+            if insectId == id then insectId = nil end
+            if #old > 0 then
+                if obj:get_field("<InventoryIndex>k__BackingField") ~= i then error("装备箱索引不一致", 0) end
+                entries[tostring(i)] = {item={IdVal=id, IdType=obj:get_field("_IdType")}}
+            end
+        end
+    end
+    if insectId then needed = needed+1 end
+    if #old > 0 then
+        if target:get_field("_IsUsing") ~= true then error("目标栏位仍有原装备引用，请勾选「保留普通方案原装备」", 0) end
+        local protected, diagnostics = {}, {types={}}
+        cleanupCurrentEquipment(dm, manager, entries, protected, diagnostics)
+        scanSetReferences(manager, entries, protected, diagnostics, slot)
+        for _, row in ipairs(old) do
+            local key = tostring(row.index)
+            local entry = entries[key]
+            if not entry or entry.item.IdVal ~= row.object:get_field("_IdVal") or entry.item.IdType ~= row.object:get_field("_IdType") then
+                error("目标组合与装备箱不一致", 0)
+            end
+            if protected[key] then
+                error("箱位 " .. (row.index+1) .. " 的" .. cleanupItemName(saveEquipmentInventoryData(row.object)) ..
+                    "（" .. protected[key] .. "）。\n请在「设置与工具」勾选「保留普通方案原装备」，或改用空组合栏位。", 0)
+            end
+        end
+    end
+    if free+#old < needed then error("装备箱空间不足，请先腾出 " .. (needed-free-#old) .. " 个空位", 0) end
+    return old
+end
+
 -- Load strictly into the slot encoded in the filename.
-local function loadSetFromFile(relativePath)
+local function importSetFile(relativePath)
     local slot = slotFromPath(relativePath)
     if not slot then notice = "文件名没有有效栏位（1-224）：" .. basename(relativePath); return false end
     if not json_decode then return false end
@@ -1560,19 +1633,20 @@ local function loadSetFromFile(relativePath)
         if not item or getWeaponTypeFromIdVal(item.IdVal) ~= "InsectGlaive" or not insect or insect.IdType ~= 1 or not known then notice = "选择的猎虫与操虫棍不匹配，未执行写入"; return false end
     end
 
-    -- 如果不保留装备，则清除当前装备槽
-    if not keepEquipment then
-        if invList then
-            local len = invList:call("get_Length")
-            for slotIdx = 0, math.min(len - 1, 7) do
-                if slotIdx ~= 6 then  -- 花链槽不在此清除（单独处理）
-                    local inv = invList:call("Get", slotIdx)
-                    if inv then pcall(function() inv:call("clear") end) end
-                end
-            end
-        end
+    local ok, old = pcall(planOrdinaryImport, dataManager, manager, equipBox, slot, firstMySet, invList, loadedData, chosenInsect)
+    if not ok then
+        notice = "拒绝覆盖个人组合 " .. slot .. "，未修改装备或组合。\n" .. tostring(old):gsub("^.-:%d+: ", "")
+        return false
     end
-    pcall(function() firstMySet:call("clear") end)
+
+    -- Only the live, checked, exclusive items may be cleared. Detach all
+    -- references before resetting MySet, even if the native reset retains them.
+    for i = 0, 7 do
+        invList:call("Set", i, nil)
+        if invList:call("Get", i) then error("未能解除原装备引用，已停止导入", 0) end
+    end
+    firstMySet:call("clear")
+    for _, row in ipairs(old) do row.object:call("clear") end
 
     -- 加载mySetInfo（名称、替换技等）
     if loadedData.mySetInfo then
@@ -1605,7 +1679,7 @@ local function loadSetFromFile(relativePath)
 
     invList = firstMySet:get_field("<InventoryDataList>k__BackingField")
     if invList and loadedData.inventoryList then
-        local weaponWasCreatedNew = false
+        local weaponInv
 
         -- 逐个槽位加载装备
         for i, invData in ipairs(loadedData.inventoryList) do
@@ -1632,44 +1706,23 @@ local function loadSetFromFile(relativePath)
                     end
                 end
             else
-                local inv = invList:call("Get", slotIdx)
-                if not inv then
-                    if equipBox then
-                        -- 尝试在装备箱中创建或复用
-                        local skipBuildup = false
-                        inv = ensureEquipmentExists(equipBox, invData, slotIdx, skipBuildup)
-                        if inv then
-                            invList:call("Set", slotIdx, inv)
-                            setArmorBuildupIfNeeded(inv, slotIdx)
-                            if slotIdx == 0 then
-                                weaponWasCreatedNew = true
-                            end
-                            goto continue_slot
-                        else
-                            goto continue_slot
-                        end
-                    else
-                        goto continue_slot
-                    end
-                else
-                    if slotIdx == 0 then
-                        loadEquipmentInventoryData(inv, invData, false)
-                    else
-                        loadEquipmentInventoryData(inv, invData)
-                    end
+                -- Never write through an old MySet reference, including in keep mode.
+                local inv = ensureEquipmentExists(equipBox, invData, slotIdx, false)
+                if invData.IdVal ~= 0 and not inv then error("装备箱无法创建装备") end
+                invList:call("Set", slotIdx, inv)
+                if inv then
                     setArmorBuildupIfNeeded(inv, slotIdx)
+                    if slotIdx == 0 then weaponInv = inv end
                 end
             end
-            ::continue_slot::
         end
 
         -- 武器炼化开启处理
         if invList and loadedData.inventoryList then
-            local weaponInv = invList:call("Get", 0)
             local weaponDataFromFile = loadedData.inventoryList[1]
             if weaponInv and weaponDataFromFile then
                 -- 如果是新创建的武器且启用了解锁选项，则强制开启所有预设词条
-                if weaponWasCreatedNew and unlockWeaponBuildup and not (type(loadedData.weaponCustomization) == "table" and loadedData.weaponCustomization.version == 1 and loadedData.weaponCustomization.explicitAugment == true) then
+                if unlockWeaponBuildup and not (type(loadedData.weaponCustomization) == "table" and loadedData.weaponCustomization.version == 1 and loadedData.weaponCustomization.explicitAugment == true) then
                     local wData = weaponInv:call("getWeaponBaseData") or weaponInv:call("getWeaponData")
                     if wData then
                         local rare = wData:get_field("_RareType")
@@ -1735,6 +1788,19 @@ local function loadSetFromFile(relativePath)
         end
     end
     return true
+end
+
+local function loadSetFromFile(path)
+    notice = ""
+    local ok, loaded, state = pcall(importSetFile, path)
+    if not ok then
+        notice = "导入异常，已停止。请核对组合和装备箱。\n" .. tostring(loaded)
+    elseif loaded then
+        return true, state
+    elseif notice == "" then
+        notice = "加载失败，请检查文件及游戏状态"
+    end
+    return false, notice
 end
 
 -- 扫描所有JSON文件，重建配装列表（用于刷新）
@@ -1877,7 +1943,7 @@ local function requestImport(path)
     if occupied == false then
         local loaded, state = loadSetFromFile(path)
         if loaded then rowNotices[path] = state == "queued" and "已有装备引用正在等待校验" or "已加载至栏位 " .. slot
-        else rowNotices[path] = "加载失败，请检查文件及游戏状态" end
+        else rowNotices[path] = state end
     else
         pendingImport = {path = path, slot = slot}
         rowNotices[path] = nil
@@ -2155,13 +2221,16 @@ local function drawLoadoutPage()
                         local key = entry.relativePath
                         if pendingImport and pendingImport.path == key then
                             imgui.text("目标栏位 " .. pendingImport.slot .. " 已占用或状态不明，确认覆盖？")
+                            if not isOwned then
+                                imgui.text(keepEquipment and "将保留原装备，新装备使用空箱位。" or "未勾选保留。将清除该组合独用的原装备，穿戴中或其他组合引用时拒绝覆盖。")
+                            end
                             if imgui.button("确认导入覆盖##" .. key) then
                                 local p = pendingImport; pendingImport = nil
                                 local loaded, state = loadSetFromFile(p.path)
                                 if loaded then
                                     rowNotices[key] = state == "queued" and "已有装备引用正在等待校验" or "已加载至栏位 " .. p.slot
                                 else
-                                    rowNotices[key] = "加载失败，请检查文件及游戏状态"
+                                    rowNotices[key] = state
                                 end
                             end
                             imgui.same_line()
@@ -2247,6 +2316,8 @@ local function drawSettingsPage()
     -- 保留装备选项
     changed, keepEquipment = imgui.checkbox("保留普通方案原装备", keepEquipment)
     if changed then saveConfig() end
+
+    imgui.text("未勾选时，若原装备正在穿戴或被其他个人组合引用，将拒绝整套覆盖。")
 
     -- 武器炼化解锁选项
     changed, unlockWeaponBuildup = imgui.checkbox("普通导入时解锁武器词条", unlockWeaponBuildup)
@@ -2416,7 +2487,7 @@ local function drawCleanupPage()
 end
 
 re.on_draw_ui(function()
-    if not imgui.tree_node_str_id("ELM_root", "配装管理器 · 曙光工房 0.6.1") then return end
+    if not imgui.tree_node_str_id("ELM_root", "配装管理器 · 曙光工房 0.9.19") then return end
     imgui.text_colored("SUNBREAK FORGE  /  Equipment Loadouts", 0xFFADD4B7)
     imgui.text("基于原版 Ver1.9 · 库存导出与已有装备引用扩展")
     imgui.spacing()

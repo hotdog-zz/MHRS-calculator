@@ -105,7 +105,7 @@ function prepare(data,stock,request){
  entries=entries.filter(e=>{const fixed=o.fixedArmors?.[e.base.part],key=request.ownedArmorKeys?.[e.base.part];return matchesFixedMode(fixed,e.armor)&&(!fixed||fixed.id===e.base.id)&&(!fixed?.atoms||E.atomSignature(fixed.atoms)===E.atomSignature(e.armor.atoms))&&(!key||key===e.key);});
  for(const part of E.PARTS)check(entries.some(e=>e.base.part===part),'库存没有符合条件的'+E.PART_NAMES[part]+'；请检查固定条件和可用条目');
  let charms=stock.entries.filter(e=>e.kind==='charm'&&e.usable&&(!request.ownedCharmKey||request.ownedCharmKey===e.key)).map(e=>e.charm);
- if(o.fixedCharm)charms=charms.filter(c=>JSON.stringify(c.skills)===JSON.stringify(o.fixedCharm.skills)&&JSON.stringify(c.slots)===JSON.stringify(o.fixedCharm.slots));
+ if(o.fixedCharm)charms=charms.filter(c=>JSON.stringify(c.skills)===JSON.stringify(o.fixedCharm.skills)&&E.sameCharmSlots(c.slots,o.fixedCharm.slots));
  if(!o.noCharm)check(charms.length,'库存没有符合条件的护石');
  const armors=entries.map(e=>({...e.base,id:e.key,skills:e.skills,slots:e.armor.slots,defense:e.armor.finalDefense,resistances:e.armor.finalResistances,pool:0,budget:0,ownedMetrics:e.armor}));
  const uniqueParts=Object.fromEntries(E.PARTS.flatMap(part=>{const rows=armors.filter(a=>a.part===part);return rows.length===1?[[part,{id:rows[0].id}]]:[];}));
@@ -122,12 +122,12 @@ function validateResult(data,stock,request,result){
  }
  let charm;
  if(result.owned.charm?.empty){check(request.options?.noCharm,'未允许空护石');charm={id:'none',name:'不使用护石',empty:true,skills:[],slots:[]};}
- else{check(!request.options?.noCharm,'不使用护石条件被替换');const e=resolve(stock,result.owned.charm);check(e.kind==='charm'&&e.usable,'库存护石无效');check(!request.ownedCharmKey||request.ownedCharmKey===e.key,'指定库存护石被替换');charm=clone(e.charm);if(request.options?.fixedCharm)check(JSON.stringify(charm.skills)===JSON.stringify(request.options.fixedCharm.skills)&&JSON.stringify(charm.slots)===JSON.stringify(request.options.fixedCharm.slots),'固定护石被替换');}
+ else{check(!request.options?.noCharm,'不使用护石条件被替换');const e=resolve(stock,result.owned.charm);check(e.kind==='charm'&&e.usable,'库存护石无效');check(!request.ownedCharmKey||request.ownedCharmKey===e.key,'指定库存护石被替换');charm=clone(e.charm);if(request.options?.fixedCharm)check(JSON.stringify(charm.skills)===JSON.stringify(request.options.fixedCharm.skills)&&E.sameCharmSlots(charm.slots,request.options.fixedCharm.slots),'固定护石被替换');}
  for(const s of charm.skills)add(s.skill_id,s.level);
  const used=new Map(),decorations=[];
  for(const row of result.decorations||[]){const d=data.decorations.find(d=>d.id===row.id);check(d,'未知珠子');integer(row.count,'珠子数量',1,21);check(!used.has(d.id),'珠子条目重复');used.set(d.id,row.count);check(row.count<=(stock.counts.get(M.decoToGame(d.id))||0),'珠子数量超过库存：'+d.name);decorations.push({id:d.id,count:row.count});for(const s of d.skills)add(s.skill_id,s.level*row.count);}
  for(const s of request.skills)check((totals[s.id]||0)>=s.level,'库存方案未满足目标技能');
- const placement=E.packDecorations([{id:weapon.base.id,slots:weapon.base.slots},...pieces.map(p=>({id:p.id,slots:p.slots})),{id:'charm',slots:charm.slots}],decorations.map(v=>({d:data.decorations.find(d=>d.id===v.id),count:v.count})));
+ const placement=E.packDecorations([{id:weapon.base.id,slots:weapon.base.slots},...pieces.map(p=>({id:p.id,slots:p.slots})),{id:'charm',slots:E.charmSlots(charm.slots)}],decorations.map(v=>({d:data.decorations.find(d=>d.id===v.id),count:v.count})));
  const owned={version:1,inventoryId:stock.id,weapon:reference(weapon),armors:Object.fromEntries(pieces.map(p=>[p.part,p.ownedRef])),charm:charm.empty?{empty:true}:reference(stock.byKey.get(charm.ownedKey))};
  return {...result,...E.equipmentStats(data,{weaponId:weapon.base.id,pieces},request.weaponConfig?{...request,options:{...request.options,ownedOnly:false},weaponConfig:{...request.weaponConfig,augment:W.fromItem(data,weapon.base.id,weapon.item)}}:undefined),owned,...(request.weaponConfig?{weaponConfig:{...request.weaponConfig,augment:W.fromItem(data,weapon.base.id,weapon.item)}}:{}),weaponId:weapon.base.id,armors,pieces,charm,decorations,totals,placement,defense:E.HUNTER_DEFENSE+weapon.base.defense+pieces.reduce((n,p)=>n+p.finalDefense,0),records:pieces.reduce((n,p)=>n+p.records,0),skillAdds:pieces.reduce((n,p)=>n+p.skillAdds,0),skillAddCost:pieces.reduce((n,p)=>n+p.skillAddCost,0),slotAdds:pieces.reduce((n,p)=>n+p.slotAdds,0),additions:pieces.reduce((n,p)=>n+p.additions,0),decoCount:decorations.reduce((n,d)=>n+d.count,0),unusedSlots:placement.filter(p=>!p.decorationId).map(p=>p.level),verified:pieces.every(p=>p.reachability?.status!=='unknown'),stormsoulConservative:(totals[110]||0)>=4};
 }
@@ -149,7 +149,7 @@ async function search(data,request,highs,progress=()=>{},execution={},raw){
  const result=await E.search(p.data,p.request,highs,m=>progress(m.phase==='result'?{...m,result:convert(m.result)}:m),{...execution,exchange,charms:p.charms});return {...result,results:result.results.map(convert),owned:true};
 }
 function exportPlan(data,stock,template,result,request,{index=1,now=Date.now(),name}={}){
- const r=validateResult(data,stock,request,result);check(template,'请先导入同武器类型的普通Mod模板，以保留替换技');const mod=M.parse(data,template),weapon=resolve(stock,r.owned.weapon),source=data.weapons.find(w=>M.equipmentToGame(w.id)===mod.inventoryList[0].IdVal);check(source.type===weapon.base.type,'请导入同武器类型的Mod模板');
+ const r=validateResult(data,stock,request,result);M.requireReviewed(request,result,r);check(template,'请先导入同武器类型的普通Mod模板，以保留替换技');const mod=M.parse(data,template),weapon=resolve(stock,r.owned.weapon),source=data.weapons.find(w=>M.equipmentToGame(w.id)===mod.inventoryList[0].IdVal);check(source.type===weapon.base.type,'请导入同武器类型的Mod模板');
  const coral=stock.entries.find(e=>e.kind==='petalace'&&e.item.IdVal===mod.inventoryList[6].IdVal);check(coral,'库存缺少模板花链，请先在游戏中取得并重新导出库存');
  const references=[r.owned.weapon,...E.PARTS.map(p=>r.owned.armors[p]),reference(coral),r.owned.charm];
  let insect=null;if(weapon.base.type==='insect_glaive'){const selected=request.weaponConfig?.insectKey&&stock.byKey.get(request.weaponConfig.insectKey),matches=selected?[selected]:stock.entries.filter(e=>e.kind==='insect'&&e.item.InventoryIndex===weapon.item.PairInsectInventoryIndex),e=matches.length===1?matches[0]:null;check(e,'请先在游戏中为该操虫棍配好已有猎虫，再重新导出库存');insect=reference(e);}
@@ -157,7 +157,7 @@ function exportPlan(data,stock,template,result,request,{index=1,now=Date.now(),n
  const displayName=name===undefined?((mod.mySetInfo.Name||'').trim()||'已有装备配装').slice(0,70):String(name).trim();check(displayName&&displayName.length<=70,'名称需要1至70个字符');
  const c=request.weaponConfig,weaponSettings=c&&(c.bowgun!==-1||c.insectKey)?{...(c.bowgun!==-1?{bowgunCustomizeType:c.bowgun}:{}),...(c.insectKey?{chooseInsect:true}:{})}:null;
  const mySetInfo={...clone(mod.mySetInfo),Name:displayName,IsUsing:true},explicitSwitchSkills=W.applyToMySet(data,request,mySetInfo);
- const weaponType=mod.uiInfo.weaponType,payload={application:PLAN,version:1,forgeVersion:'0.9.16',inventoryId:stock.id,...(explicitSwitchSkills?{switchSkillsVersion:1}:{}),references,insect,...(weaponSettings?{weaponSettings}:{}),slotDecorations,mySetInfo,weaponInfo:{idVal:weapon.item.IdVal,name:weapon.base.name,type:weaponType},displayName};
+ const weaponType=mod.uiInfo.weaponType,payload={application:PLAN,version:1,forgeVersion:'0.9.19',inventoryId:stock.id,...(explicitSwitchSkills?{switchSkillsVersion:1}:{}),references,insect,...(weaponSettings?{weaponSettings}:{}),slotDecorations,mySetInfo,weaponInfo:{idVal:weapon.item.IdVal,name:weapon.base.name,type:weaponType},displayName};
  return {payload,filename:'owned_'+integer(index,'配装栏位',1,224)+'_'+M.base62(Math.floor(now/1000))+'.json',directory:'reframework/data/EquipmentLoadouts/OwnedPlans/'+weaponType+'/'};
 }
 // Portable presets describe equipment values without requiring any inventory identity.
@@ -176,14 +176,15 @@ function validatePreset(data,request,result){
  }
  let charm;if(result.charm?.empty){check(request.options?.noCharm,'预设未允许空护石');charm={id:'none',name:'不使用护石',empty:true,skills:[],slots:[]};}
  else{check(!request.options?.noCharm,'预设不应使用护石');const c=result.charm;check(c&&Array.isArray(c.skills)&&Array.isArray(c.slots),'预设护石无效');charm=c.fixed?{...clone(data.fixedCharms.find(f=>f.id===c.id)||{}),fixed:true}:{id:'shared',name:c.name||'护石',method:c.method,skills:c.skills.map(s=>({skill_id:s.skill_id,level:s.level})),slots:[...c.slots]};E.validateCharm(data,charm);if(charm.fixed)charm.name=charm.name_zh;}
- if(request.options?.fixedCharm){const fixed=request.options.fixedCharm;check(!!fixed.fixed===!!charm.fixed&&JSON.stringify(fixed.skills)===JSON.stringify(charm.skills)&&JSON.stringify(fixed.slots)===JSON.stringify(charm.slots),'预设固定护石不匹配');}
+ if(request.options?.fixedCharm){const fixed=request.options.fixedCharm;check(!!fixed.fixed===!!charm.fixed&&JSON.stringify(fixed.skills)===JSON.stringify(charm.skills)&&E.sameCharmSlots(fixed.slots,charm.slots),'预设固定护石不匹配');}
  for(const s of charm.skills)add(s.skill_id,s.level);
  check(Array.isArray(result.decorations),'预设珠子列表无效');const used=new Set(),decorations=result.decorations.map(row=>{const d=data.decorations.find(d=>d.id===row.id);check(d&&!used.has(row.id),'珠子未知或重复');used.add(row.id);integer(row.count,'珠子数量',1,21);for(const s of d.skills)add(s.skill_id,s.level*row.count);return {id:row.id,count:row.count};});
  for(const s of request.skills)check((totals[s.id]||0)>=s.level,'预设未满足目标技能');
- const placement=E.packDecorations([{id:weapon.id,slots:weapon.slots},...pieces.map(p=>({id:p.id,slots:p.slots})),{id:'charm',slots:charm.slots}],decorations.map(v=>({d:data.decorations.find(d=>d.id===v.id),count:v.count})));
+ const placement=E.packDecorations([{id:weapon.id,slots:weapon.slots},...pieces.map(p=>({id:p.id,slots:p.slots})),{id:'charm',slots:E.charmSlots(charm.slots)}],decorations.map(v=>({d:data.decorations.find(d=>d.id===v.id),count:v.count})));
  return {...E.equipmentStats(data,{weaponId:weapon.id,pieces},request),weaponId:weapon.id,armors:pieces.map(p=>({id:p.id,...(p.augmentMode&&p.augmentMode!=='auto'?{augmentMode:p.augmentMode}:{}),atoms:p.atoms})),pieces,charm,decorations,totals,placement,defense:E.HUNTER_DEFENSE+(weapon.defense||0)+pieces.reduce((n,p)=>n+p.finalDefense,0),records:pieces.reduce((n,p)=>n+p.records,0),skillAdds:pieces.reduce((n,p)=>n+p.skillAdds,0),skillAddCost:pieces.reduce((n,p)=>n+p.skillAddCost,0),slotAdds:pieces.reduce((n,p)=>n+p.slotAdds,0),additions:pieces.reduce((n,p)=>n+p.additions,0),decoCount:decorations.reduce((n,d)=>n+d.count,0),unusedSlots:placement.filter(p=>!p.decorationId).map(p=>p.level),verified:pieces.every(p=>p.reachability?.status!=='unknown'),presetEquipment:true,stormsoulConservative:(totals[110]||0)>=4};
 }
 function shareable(data,request,result){
+ check(!request.options?.noCharm||result.charm?.empty,'不使用护石条件被替换');
  const q=C.normalize(data,{...request,options:{...request.options,ownedOnly:false,presetEquipment:true,augment:true,deleteSkills:true,defenseFallback:true,fixedArmors:{},fixedCharm:undefined,augmentLimits:{},noCharm:!!result.charm?.empty}});
  if(result.weaponConfig&&q.weaponConfig)q.weaponConfig=clone(result.weaponConfig);
  const r=validatePreset(data,q,{weaponId:result.weaponId,armors:result.armors,charm:result.charm,decorations:result.decorations});

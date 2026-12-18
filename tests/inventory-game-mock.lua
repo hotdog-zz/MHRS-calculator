@@ -77,10 +77,11 @@ json={load_string=function(text)
     if text:sub(1,8)=='{"slots"' then return STATIC end
     if text=="PLAN" then return currentPlan end
     if text=="CONFIG" then return {keepEquipment=false,unlockWeaponBuildup=true,armorBuildupMode=2} end
-    if text=="INDEX" then return {} end
+    if text=="INDEX" then return MOCK_INDEX or {} end
     error("Unexpected JSON mock token")
 end,dump_string=function()return "INDEX" end,dump_file=function(p,t)files[p]=clone(t);return true end,load_file=function(p)return clone(files[p])end}
 io={open=function(p,mode)
+    if MOCK_INDEX and p=="EquipmentLoadouts/index.json" then return {read=function()return "INDEX"end,close=function()end} end
     if p=="EquipmentLoadouts/config.json" then return {read=function()return "CONFIG"end,close=function()end} end
     if files[p] or p:match("owned_") or p=="EquipmentLoadouts/Bow/1_x.json" then
         return {read=function()return "PLAN"end,close=function()end}

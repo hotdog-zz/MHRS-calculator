@@ -133,13 +133,27 @@ function rampageSlot(data,target,template,request){
  if(item.CustomEnable)for(const atom of item.CustomBuildup)slot+=data.weaponRampageGrowth?.[target.augmentTable]?.[atom.Id]?.[atom.ValueIndex]||0;
  return Math.min(3,slot);
 }
-function checkRampageTransfer(data,source,target,item,id,strict=false){
- if((!strict&&source.id===target.id)||id===0||id===0x00100000)return;
- const decoration=data.rampageDecorations?.find(d=>d.gameId===id);
- if(!decoration)throw new Error('无法识别模板百龙珠，请使用目标武器的模板');
- let growth=0;if(item.CustomEnable)for(const atom of item.CustomBuildup)growth+=data.weaponRampageGrowth?.[target.augmentTable]?.[atom.Id]?.[atom.ValueIndex]||0;
- const slot=Math.min(3,(target.rampageSlot||0)+growth);
- if(slot<decoration.slot)throw new Error(target.name+'的百龙孔为'+slot+'级，放不下'+decoration.name+'；请更换百龙珠、模板或武器');
+function selectedRampage(request,template){
+ return request.rampageDecorationId??template?.backupList?.[0]?.HyakuryuDecoId??0;
+}
+function checkRampage(data,weapon,id){
+ const normalized=C.validateRampageId(data,id);
+ if(!normalized)return 0;
+ const decoration=data.rampageDecorations.find(d=>d.gameId===normalized),slot=weapon.rampageSlot||0;
+ if(slot<decoration.slot)throw new Error(weapon.name+'的百龙孔为'+slot+'级，放不下'+decoration.name+'；请更换百龙珠、模板或武器');
+ return normalized;
+}
+function requireReviewed(request,result,fresh){
+ if(fresh.verified)return;
+ const reviewer=root.ForgeArmorReview||(typeof require==='function'?require('./armor-review.js'):null);
+ const confirmed=reviewer?.confirmedPieces(request,result,fresh);
+ if(!confirmed)throw Error('炼化路径仍待确认，暂不能导出 Mod');
+ // Use the worker's actual closing record, not a tentative fast-pass choice.
+ for(const p of fresh.pieces)if(p.reachability?.status==='unknown'){
+  const approved=confirmed.find(v=>v.id===p.id);
+  if(!approved)throw Error('防具已变化，请重新复核');
+  p.atoms=approved.atoms;
+ }
 }
 function exportLoadout(data,template,result,request,engine,{index=1,now=Date.now(),name}={}){
  if(result?.owned||request.options?.ownedOnly)throw new Error('已有装备方案必须使用专用的已有装备导出格式');
@@ -147,11 +161,12 @@ function exportLoadout(data,template,result,request,engine,{index=1,now=Date.now
  if(!template)throw new Error('请先粘贴导入一份同武器类型的Mod模板');
  const validator=request.options?.presetEquipment?(root.ForgeInventory||(typeof require==='function'?require('./inventory.js'):null)).validatePreset:engine.validateResult;
  const mod=parse(data,template),verified=validator(data,request,result),weapon=data.weapons.find(w=>w.id===verified.weaponId),oldWeapon=data.weapons.find(w=>w.id===equipmentFromGame(mod.inventoryList[0].IdVal));
+ requireReviewed(request,result,verified);
  if(weapon.type!==oldWeapon.type)throw new Error('模板武器类型为'+oldWeapon.typeName+'，请导入'+weapon.typeName+'模板后再导出');
  W.applyToItem(data,request,mod.inventoryList[0],mod.backupList[0]);
  checkWeaponAugmentTransfer(data,oldWeapon,weapon,mod.inventoryList[0]);
- const explicit=request.rampageDecorationId!==undefined,rampageId=explicit?C.validateRampageId(data,request.rampageDecorationId):mod.backupList[0].HyakuryuDecoId;
- checkRampageTransfer(data,oldWeapon,weapon,mod.inventoryList[0],rampageId,explicit);
+ const rampageId=selectedRampage(request,mod);
+ checkRampage(data,{...weapon,rampageSlot:rampageSlot(data,weapon,mod)},rampageId);
  const owners=[weapon.id,...PARTS.map(part=>verified.pieces.find(p=>p.part===part).id),null,'charm'];
  for(let i=0;i<8;i++){
   if(i===6)continue;
@@ -162,7 +177,7 @@ function exportLoadout(data,template,result,request,engine,{index=1,now=Date.now
   item.HyakuryuDecoId=i===0?rampageId:0;item.HyakuryuModelId=1048576;item.HyakuryuSkillIdList=Array(6).fill(0);item.PrevHyakuryuSkillId=Array(6).fill(0);
   item.TalismanDecoSlotNumList=Array(5).fill(0);item.TalismanSkillIdList=[0,0];item.TalismanSkillLvList=[0,0];
   if(i>0&&i<6){const p=verified.pieces.find(p=>p.id===owners[i]);item.CustomBuildup=encodeAtoms(data,p,p.atoms);item.CustomEnable=p.records>0;item.BuildupPoint=oldId===item.IdVal?item.BuildupPoint:0;delete item.PairedInsectData;}
-  if(i===7){item.BuildupPoint=0;verified.charm.skills.forEach((s,j)=>{item.TalismanSkillIdList[j]=skillToGame(s.skill_id);item.TalismanSkillLvList[j]=s.level;});for(const slot of verified.charm.slots)item.TalismanDecoSlotNumList[slot]++;delete item.PairedInsectData;}
+  if(i===7){item.BuildupPoint=0;verified.charm.skills.forEach((s,j)=>{item.TalismanSkillIdList[j]=skillToGame(s.skill_id);item.TalismanSkillLvList[j]=s.level;});for(const slot of verified.charm.slots)if(slot>0)item.TalismanDecoSlotNumList[slot]++;delete item.PairedInsectData;}
   item.DecoIdList=[0,0,0];
   for(const p of verified.placement.filter(p=>p.owner===owners[i])){if(p.decorationId)item.DecoIdList[p.index]=decoToGame(p.decorationId);}
   const oldBackup=mod.backupList[i];
@@ -178,6 +193,6 @@ function exportLoadout(data,template,result,request,engine,{index=1,now=Date.now
  return {payload:mod,filename,directory:'reframework/data/EquipmentLoadouts/'+mod.uiInfo.weaponType+'/'};
 }
 function base62(n){const alphabet='0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';let s='';do{s=alphabet[n%62]+s;n=Math.floor(n/62);}while(n>0);return s;}
-const api={cleanItem,parse,readLoadout,importInto,exportLoadout,skillToGame,skillFromGame,equipmentToGame,equipmentFromGame,decoToGame,decoFromGame,charmGameId,encodeAtoms,base62,rampageSlot};
+const api={selectedRampage,checkRampage,requireReviewed,cleanItem,parse,readLoadout,importInto,exportLoadout,skillToGame,skillFromGame,equipmentToGame,equipmentFromGame,decoToGame,decoFromGame,charmGameId,encodeAtoms,base62,rampageSlot};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;root.ForgeMod=api;
 })(globalThis);

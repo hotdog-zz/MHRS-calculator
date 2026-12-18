@@ -106,7 +106,7 @@ function armorPathHTML(p){
 function renderResult(r,index){
  const pending=r.pieces.some(p=>p.reachability?.status==='unknown');
  const req=new Map(activeRequest.skills.map(s=>[s.id,s.level]));const weapon=data.weapons.find(w=>w.id===r.weaponId);const names=Object.fromEntries(r.pieces.map(p=>[p.id,p.name]));names[weapon.id]=weapon.name;names.charm=r.charm.name;
- let html='<article class="result-card"><div class="result-card-head"><span class="result-number">'+String(index+1).padStart(2,'0')+'</span><div><h3>'+(pending?'待确认配装':'可行配装方案')+'</h3><span class="verified">'+(pending?'部分炼化路径待确认':r.owned?'✓ 已有装备索引、实际炼化与珠子库存校验通过':r.presetEquipment?'✓ 预设装备、技能与逐孔插珠校验通过':activeRequest.options?.defenseFallback?'✓ 炼化路径、技能与插珠校验通过':'宽松校验 · 未要求防御收尾')+'</span></div><div class="result-export-actions"><button class="export-result" data-damage-result="'+index+'">计算伤害</button><button class="export-result" data-damage-compare="'+index+'">加入伤害比较</button><button class="export-result" data-share-image="'+index+'">截图分享</button><button class="export-result" data-lock-result="'+index+'">固定这套装备</button><button class="export-result" data-export="'+index+'">导出 JSON ↓</button><button class="export-result export-mod" data-export-mod="'+index+'">Mod 导出 ↓</button></div></div>';
+ let html='<article class="result-card"><div class="result-card-head"><span class="result-number">'+String(index+1).padStart(2,'0')+'</span><div><h3>'+(pending?'待确认配装':'可行配装方案')+'</h3><span class="verified">'+(pending?'部分炼化路径待确认':r.owned?'✓ 已有装备索引、实际炼化与珠子库存校验通过':r.presetEquipment?'✓ 预设装备、技能与逐孔插珠校验通过':activeRequest.options?.defenseFallback?'✓ 炼化路径、技能与插珠校验通过':'宽松校验 · 未要求防御收尾')+'</span></div><div class="result-export-actions"><button class="export-result" data-damage-result="'+index+'">计算伤害</button><button class="export-result" data-damage-compare="'+index+'">加入伤害比较</button><button class="export-result" data-share-image="'+index+'">截图分享</button><button class="export-result" data-lock-result="'+index+'">固定这套装备</button><button class="export-result" data-export="'+index+'">导出 JSON ↓</button><button class="export-result export-mod" data-export-mod="'+index+'" '+(pending?'disabled title="请等待炼化路径复核完成"':'')+'>'+(pending?'待复核后导出':'Mod 导出 ↓')+'</button></div></div>';
  html+='<div class="result-metrics"><span><b>'+r.defense+'</b>基础防御</span><span title="五件防具强化至最终上限，保留炼化变化"><b>'+(r.maxDefense??'—')+'</b>满强化防御</span><span><b>'+r.records+'</b>炼化词条</span><span><b>'+(r.skillAdds||0)+'</b>新增技能等级</span><span title="只合计新增技能正cost，不含孔位和负面词条"><b>'+(r.skillAddCost||0)+'</b>新增技能cost</span><span><b>'+r.decoCount+'</b>珠子</span><span title="未插珠子的普通孔位等级之和；已占用的孔计为0，不含百龙孔"><b>'+ForgeEngine.unusedSlotScore(r)+'</b>空余孔位</span></div><div class="result-metrics result-resistances" title="五件防具含炼化及同系列加成后的总耐性，不含技能、猫饭等额外加成"><span>基础耐性</span><span>耐性总和 <b>'+ForgeEngine.resistanceScore(r)+'</b></span>'+[['fire','火'],['water','水'],['thunder','雷'],['ice','冰'],['dragon','龙']].map(([key,name])=>'<span>'+name+' <b>'+r.resistances[key]+'</b></span>').join('')+(r.seriesResistanceBonus?'<span>同系列全耐性 <b>+'+r.seriesResistanceBonus+'</b>（已计入）</span>':'')+'</div><div class="result-main">';
  html+='<div class="equip-row"><div class="equip-line"><span class="equip-part">武器</span><div class="equip-content"><div class="equip-name">'+esc(weapon.name)+'</div><div class="equip-sub">'+esc(weapon.typeName)+' · 使用原生孔位</div>'+((r.weaponStats||activeRequest.weaponConfig)?'<div class="equip-sub">'+esc(ForgeWeaponOptions.label(data,activeRequest))+'</div>':'')+ForgeWeaponOptions.switchLabels(data,activeRequest).map(text=>'<div class="equip-sub">'+esc(text)+'</div>').join('')+'<div class="equip-sub">炼化后攻击 '+(r.weaponStats?.attack??weapon.attack)+' · 会心 '+(r.weaponStats?.affinity??weapon.affinity)+'%'+(weapon.negativeAffinity<0?' / '+weapon.negativeAffinity+'%':'')+'</div><div class="equip-sub">百龙珠：'+esc(ForgeConfig.rampageLabel(data,activeRequest))+'</div></div>'+slotsHTML(weapon.slots)+'</div></div>';
  for(const p of r.pieces){
@@ -231,7 +231,7 @@ async function applyPlan(){
  try{
   const shared=await parsePlanText($('planText').value);if(generation!==planReadGeneration)return;
   state=shared.request;activeRequest=JSON.parse(JSON.stringify(state));found=[shared.result];resultPage=0;
-  const w=data.weapons.find(w=>w.id===state.weaponId);$('weaponType').value=w.type;$('rarity').value=w.rarity===10?'10':'all';$('weaponSearch').value='';syncOptions();renderWeapons();renderTargets();renderResults();save();$('empty').classList.add('hidden');$('progress').classList.add('hidden');$('statusMessage').classList.remove('hidden');$('statusMessage').textContent='已导入并校验方案 '+shared.id.slice(0,16)+'；装备、炼化和护石已固定，可直接查看或继续修改。';$('planDialog').close();toast('已恢复同一套方案，无需重新搜索');reviewFound();
+  const w=data.weapons.find(w=>w.id===state.weaponId);$('weaponType').value=w.type;$('rarity').value=w.rarity===10?'10':'all';$('weaponSearch').value='';syncOptions();renderWeapons();renderTargets();renderResults();save();$('empty').classList.add('hidden');$('progress').classList.add('hidden');$('statusMessage').classList.remove('hidden');$('statusMessage').textContent=(shared.result.verified?'已导入并校验方案 ':'已导入，炼化路径待确认 ')+shared.id.slice(0,16)+'；装备、炼化和护石已固定，可直接查看或继续修改。';$('planDialog').close();toast('已恢复同一套方案，无需重新搜索');reviewFound();
  }catch(e){if(generation!==planReadGeneration)return;$('planError').textContent=e.message;$('planError').classList.remove('hidden');}
  finally{if(generation===planReadGeneration)$('applyPlan').disabled=false;}
 }
@@ -259,6 +259,7 @@ function exportMod(index){
  try{
   if(!modTemplate)throw new Error('请先粘贴导入一份同武器类型的Mod模板');
   if(!found[index])throw new Error('该配装结果已更新，请重新选择');
+  if(ForgeArmorReview.pending(found[index]))throw new Error('炼化路径仍待确认，暂不能导出 Mod');
   const weapon=data.weapons.find(w=>w.id===found[index].weaponId),source=data.weapons.find(w=>ForgeMod.equipmentToGame(w.id)===modTemplate.inventoryList[0].IdVal);
   if(weapon.type!==source.type)throw new Error('请先导入'+weapon.typeName+'模板后再导出');
   pendingModExport={template:modTemplate,result:found[index],request:activeRequest,index:index+1};
@@ -270,7 +271,9 @@ function exportMod(index){
 function confirmModExport(){
  try{
   if(!pendingModExport)throw new Error('请重新选择要导出的配装');
-  const p=pendingModExport,out=p.request.options.ownedOnly?ForgeInventory.exportPlan(data,inventoryStock,p.template,p.result,p.request,{index:+$('ownedExportSlot').value,name:$('modExportName').value}):ForgeMod.exportLoadout(data,p.template,p.result,p.request,ForgeEngine,{index:+$('ownedExportSlot').value,name:$('modExportName').value});
+  const p=pendingModExport;
+  if(!found.includes(p.result)||activeRequest!==p.request||modTemplate!==p.template||ForgeArmorReview.pending(p.result))throw Error('配装或模板已更新，请重新选择要导出的配装');
+  const out=p.request.options.ownedOnly?ForgeInventory.exportPlan(data,inventoryStock,p.template,p.result,p.request,{index:+$('ownedExportSlot').value,name:$('modExportName').value}):ForgeMod.exportLoadout(data,p.template,p.result,p.request,ForgeEngine,{index:+$('ownedExportSlot').value,name:$('modExportName').value});
   downloadJSON(out.filename,out.payload);$('modExportDialog').close();pendingModExport=null;toast('已下载 '+out.filename+'，请放入 '+out.directory);
  }catch(e){$('modExportError').textContent=e.message;$('modExportError').classList.remove('hidden');}
 }
